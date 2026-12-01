@@ -5889,6 +5889,128 @@ namespace CityWatch.Web.API
             }
         }
 
+        /// <summary>
+        /// P9 Issue 54 - mobile Roster page "All Sites": the guard's own shifts for the week on every site, in
+        /// GetRoster's shape (one 7-day "days" array). A shift belongs to its relief guard when one is set,
+        /// otherwise to its main guard (the roster's "Your Shift" rule). Each shift also carries its site and
+        /// whether that site's week is locked (Invoiced / Paid / Cancelled), so the app can show the site on
+        /// the card and stop changes to a locked week.
+        /// </summary>
+        [HttpGet("GetRosterAllSites")]
+        public async Task<IActionResult> GetRosterAllSites(int guardId, string? date = null)
+        {
+            try
+            {
+                if (guardId <= 0)
+                    return BadRequest(new { message = "Guard is required." });
+
+                if (string.IsNullOrEmpty(date) || !DateTime.TryParse(date, out var selectedDate))
+                    selectedDate = DateTime.Today;
+
+                // Start of week, as in GetRoster
+                var timesheet = _clientDataProvider.GetTimesheetDetails();
+                DayOfWeek firstDayOfWeek = DayOfWeek.Monday;
+                if (timesheet != null && !string.IsNullOrEmpty(timesheet.weekName) &&
+                    Enum.TryParse<DayOfWeek>(timesheet.weekName, true, out var parsedDay))
+                {
+                    firstDayOfWeek = parsedDay;
+                }
+                int diff = (7 + (selectedDate.DayOfWeek - firstDayOfWeek)) % 7;
+                var startDate = selectedDate.AddDays(-1 * diff).Date;
+                var totalEndDate = startDate.AddDays(7).AddSeconds(-1);
+
+                var schedules = await _context.RosterSchedules
+                    .Where(x => !x.IsDeleted && x.ShiftStart >= startDate && x.ShiftStart <= totalEndDate &&
+                                (x.ReliefGuardId.HasValue ? x.ReliefGuardId == guardId : x.GuardId == guardId))
+                    .Include(x => x.Guard)
+                    .Include(x => x.ReliefGuard)
+                    .Include(x => x.Callsign)
+                    .Include(x => x.PayRate)
+                    .Include(x => x.ClientSite)
+                    .OrderBy(x => x.ShiftStart)
+                    .AsSplitQuery()
+                    .ToListAsync();
+
+                var siteIds = schedules.Select(s => s.ClientSiteId).Distinct().ToList();
+                var lockedStatuses = new[] { "INVOICED", "PAID", "CANCELLED" };
+                var lockedSiteIds = (await _context.RosterSiteWeekStatuses
+                        .Where(x => siteIds.Contains(x.ClientSiteId) && x.StartDate == startDate)
+                        .Select(x => new { x.ClientSiteId, x.Status })
+                        .ToListAsync())
+                    .Where(x => x.Status != null && lockedStatuses.Contains(x.Status.ToUpper()))
+                    .Select(x => x.ClientSiteId)
+                    .ToHashSet();
+
+                var days = new List<object>();
+                for (int i = 0; i < 7; i++)
+                {
+                    var loopDate = startDate.AddDays(i).Date;
+                    var dayShifts = schedules
+                        .Where(s => s.ShiftStart.Date == loopDate)
+                        .OrderBy(s => s.ShiftStart)
+                        .Select(s => new
+                        {
+                            s.Id,
+                            siteId = s.ClientSiteId,
+                            siteName = s.ClientSite != null ? s.ClientSite.Name : "",
+                            siteLocked = lockedSiteIds.Contains(s.ClientSiteId),
+                            shiftStart = s.ShiftStart.ToString("HH:mm"),
+                            shiftEnd = s.ShiftEnd.ToString("HH:mm"),
+                            guardId = s.GuardId,
+                            guardName = s.Guard != null ? s.Guard.Name : s.ProviderName,
+                            reliefGuardId = s.ReliefGuardId,
+                            reliefGuardName = s.ReliefGuard != null ? s.ReliefGuard.Name : s.ReliefProviderName,
+                            reliefProviderName = s.ReliefProviderName,
+                            reliefReason = s.ReliefReason,
+                            guardLicense = s.Guard != null ? s.Guard.SecurityNo : "",
+                            reliefGuardLicense = s.ReliefGuard != null ? s.ReliefGuard.SecurityNo : "",
+                            guardProvider = !string.IsNullOrEmpty(s.ProviderName) ? s.ProviderName : (s.Guard != null ? (s.Guard.Provider ?? "N/A") : "N/A"),
+                            shiftType = s.ShiftType ?? "Regular",
+                            status = (int)s.Status,
+                            callsignName = s.Callsign != null ? s.Callsign.Name : "",
+                            durationHours = DateTimeHelper.CalculateDisplayDuration(s.ShiftStart, s.ShiftEnd),
+                            sellRate = RosterPayHelper.GetSellRate(s),
+                            buyRate = RosterPayHelper.GetGuardPayRate(s)
+                        })
+                        .ToList<object>();
+                    days.Add(dayShifts);
+                }
+
+                var holidays = await _context.BroadcastBannerCalendarEvents
+                    .Where(x => x.IsPublicHoliday && (x.RepeatYearly || (x.ExpiryDate >= startDate && x.StartDate <= totalEndDate)))
+                    .Select(x => new
+                    {
+                        x.id,
+                        x.StartDate,
+                        x.ExpiryDate,
+                        x.RepeatYearly,
+                        Reason = x.TextMessage,
+                        States = _context.PublicHolidayStates
+                            .Where(s => s.CalendarEventId == x.id && !s.IsDeleted)
+                            .Select(s => s.State)
+                            .ToList()
+                    })
+                    .ToListAsync();
+
+                return Ok(new
+                {
+                    startDate = startDate.ToString("yyyy-MM-dd"),
+                    endDate = startDate.AddDays(6).ToString("yyyy-MM-dd"),
+                    siteName = "All Sites",
+                    clientTypeName = siteIds.Count == 1 ? "1 site" : siteIds.Count + " sites",
+                    siteState = (string)null,
+                    status = "",          // no single week status: each shift has siteLocked
+                    siteCount = siteIds.Count,
+                    holidays = holidays,
+                    days = days
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "An error occurred while fetching roster", error = ex.Message });
+            }
+        }
+
         [HttpPost("UpdateShiftStatus")]
         /* 
          * GUARD ROSTER FLOW (Web & Mobile Sync):
