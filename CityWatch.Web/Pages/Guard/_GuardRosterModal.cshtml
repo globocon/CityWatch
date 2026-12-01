@@ -243,6 +243,18 @@
         font-size: 10px;
     }
 
+    /* All Sites view (P9 Issue 54): the shift's site, at the top of the card */
+    .guard-shift-site {
+        font-size: 9.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 3px;
+        padding-bottom: 2px;
+        padding-right: 14px; /* clear of the "Your Shift" pencil */
+        border-bottom: 1px dashed rgba(0, 0, 0, 0.2);
+    }
+
     /* Action Buttons & Edit Icon */
     .guard-edit-icon {
         position: absolute;
@@ -400,8 +412,17 @@
                     <button class="btn btn-link btn-sm text-secondary p-0 px-2" id="btnNextWeekGuard" title="Next Week"><i class="fa fa-chevron-right"></i></button>
                 </div>
 
-                <div class="flex-grow-1 text-center text-nowrap">
-                    <span class="font-weight-bold mb-0" style="color: #333; font-size: 13.5px; letter-spacing: 1px;">ROSTER</span>
+                <div class="flex-grow-1 text-center text-nowrap d-flex align-items-center justify-content-center">
+                    <span class="font-weight-bold mb-0" id="guardRosterHeading" style="color: #333; font-size: 13.5px; letter-spacing: 1px;">ROSTER</span>
+                    @* P9 Issue 54: guards only (not admins), RoosterHub > ROSTERS. Left = Single Site (default), right = All Sites. *@
+                    <div id="guardRosterViewToggle" class="d-none align-items-center ml-3 px-2 py-1 bg-light border rounded-pill" style="font-size: 11px;" title="Show this site's roster, or your shifts on all sites">
+                        <span class="font-weight-bold mr-2" id="guardRosterViewSingleLabel">Single Site</span>
+                        <div class="custom-control custom-switch mr-n1">
+                            <input type="checkbox" class="custom-control-input" id="guardRosterAllSitesSwitch" aria-label="Show your shifts on all sites">
+                            <label class="custom-control-label" for="guardRosterAllSitesSwitch"></label>
+                        </div>
+                        <span class="text-muted" id="guardRosterViewAllLabel">All Sites</span>
+                    </div>
                 </div>
 
                 <div class="d-flex align-items-center">
@@ -492,7 +513,7 @@
                         <i class="fa fa-calendar-times-o"></i>
                     </div>
                     <h4 class="text-secondary mb-3" style="font-weight: 300;">No Roster Found</h4>
-                    <p class="text-muted mb-0">We couldn't find any scheduled shifts for this site in the selected week.</p>
+                    <p class="text-muted mb-0" id="guardRosterEmptyText">We couldn't find any scheduled shifts for this site in the selected week.</p>
                 </div>
                 
                 <div class="table-responsive">
@@ -848,7 +869,10 @@
     var isROEditor = false;
     var isEditMode = false;
     var isWeekLocked = false;
-    
+    // P9 Issue 54 - Single Site / All Sites toggle (guards from RoosterHub only)
+    var canToggleAllSites = false;
+    var isAllSitesView = false;
+
     // Public Holiday Orange Sun SVG
     const phIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" style="width: 16px; height: 16px; fill: #FFA500; vertical-align: middle; margin-left: 4px;"><path d="M608 384h-141.2c-7.1 0-14.1-2.1-20.1-6.1L382.5 335.1l-64.2-42.8L192 384H32c-17.7 0-32-14.3-32-32s14.3-32 32-32h155.6l69.8-46.5c10.3-6.9 23.9-6.9 34.2 0l64.4 42.9 85.5 28.5H608c17.7 0 32 14.3 32 32s-14.3 32-32 32zM32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32h576c17.7 0 32 14.3 32 32s-14.3 32-32 32H32zM280.4 224l-59.3-59.3-59.3 59.3 59.3 59.3 59.3-59.3zM256 0c-43.8 0-82.6 25.1-102.3 62.4l-31.1-10.4c-8.4-2.8-17.5 1.7-20.3 10.1s1.7 17.5 10.1 20.3l31.1 10.4c.1 3.5.3 7 1.1 10.4 12.4 56.6 62.1 98.8 121.4 98.8s109-42.2 121.4-98.8c.8-3.5.9-7 1.1-10.4l31.1-10.4c8.4-2.8 12.9-11.9 10.1-20.3s-11.9-12.9-20.3-10.1l-31.1 10.4C338.6 25.1 299.8 0 256 0z"/></svg>`;
 
@@ -892,6 +916,13 @@
                 loadGuardRoster();
                 if (isAdminRoster) loadAdminRosterStatus();
             }
+        });
+
+        // P9 Issue 54 - left = Single Site (this site's roster), right = All Sites (the guard's own shifts everywhere)
+        $('#guardRosterAllSitesSwitch').on('change', function() {
+            isAllSitesView = canToggleAllSites && $(this).is(':checked');
+            applyRosterViewMode();
+            loadGuardRoster();
         });
 
         $('#btnToggleRosterEditMode').on('click', function() {
@@ -1327,6 +1358,13 @@
         }
         checkRemunerationVisibility();
 
+        // P9 Issue 54: Single Site / All Sites toggle for a guard (not an admin) opening ROSTERS from RoosterHub.
+        // Always starts on Single Site.
+        canToggleAllSites = !_isAdmin && !!loggedGuardId && !fromLogbook;
+        isAllSitesView = false;
+        $('#guardRosterAllSitesSwitch').prop('checked', false);
+        applyRosterViewMode();
+
         // Fetch correct start of week from server to ensure parity with Booking
         $.ajax({
             url: '/roster/GuardRosterAction?handler=GetStartOfWeek',
@@ -1338,6 +1376,38 @@
                 if (isAdminRoster) loadAdminRosterStatus();
             }
         });
+    }
+
+    /**
+     * P9 Issue 54 - heading, toggle and site-only controls for the current view.
+     * Guard: "ROSTER - Single Site" / "ROSTER - All Sites" with the toggle. Admin / logbook: "ROSTER", no toggle.
+     * All Sites spans several sites, so the one-site controls (RO edit mode, site switcher, PDF) are hidden there.
+     */
+    function applyRosterViewMode() {
+        if (!canToggleAllSites) isAllSitesView = false;
+
+        $('#guardRosterHeading').text(!canToggleAllSites ? 'ROSTER' : (isAllSitesView ? 'ROSTER - All Sites' : 'ROSTER - Single Site'));
+        $('#guardRosterViewToggle').toggleClass('d-none', !canToggleAllSites).toggleClass('d-inline-flex', canToggleAllSites);
+        $('#guardRosterViewSingleLabel').toggleClass('font-weight-bold', !isAllSitesView).toggleClass('text-muted', isAllSitesView);
+        $('#guardRosterViewAllLabel').toggleClass('font-weight-bold', isAllSitesView).toggleClass('text-muted', !isAllSitesView);
+        $('#guardRosterEmptyText').text(isAllSitesView
+            ? "We couldn't find any shifts for you on any site in the selected week."
+            : "We couldn't find any scheduled shifts for this site in the selected week.");
+
+        if (isAllSitesView) {
+            if (isEditMode) {
+                isEditMode = false;
+                $('#btnToggleRosterEditMode').removeClass('btn-primary').addClass('btn-outline-dark')
+                    .html('<i class="fa fa-pencil-square-o mr-1"></i> RO');
+            }
+            $('#btnToggleRosterEditMode').addClass('d-none');
+            $('#guardRosterSiteSwitcher').removeClass('d-flex').addClass('d-none');
+            $('#btnDownloadGuardPdf').removeClass('d-inline-flex').addClass('d-none');
+        } else {
+            $('#btnToggleRosterEditMode').toggleClass('d-none', !isROEditor);
+            $('#guardRosterSiteSwitcher').toggleClass('d-none', !isROEditor).toggleClass('d-flex', isROEditor);
+            $('#btnDownloadGuardPdf').removeClass('d-none').addClass('d-inline-flex');
+        }
     }
 
     function loadAdminRosterStatus() {
@@ -1536,7 +1606,7 @@
     }
 
     function loadGuardRoster() {
-        if (!currentGuardSiteId || !guardRosterStartDate) return;
+        if (!guardRosterStartDate || (!isAllSitesView && !currentGuardSiteId)) return;
 
         var parts = guardRosterStartDate.split('-');
         var end = new Date(parts[0], parts[1] - 1, parts[2]);
@@ -1550,11 +1620,19 @@
         tbody.html('<tr><td colspan="8" class="text-center py-5"><i class="fa fa-spinner fa-spin fa-3x text-primary opacity-25"></i><p class="mt-3 text-muted font-weight-bold">LOADING ROSTER...</p></td></tr>');
         tfoot.hide();
 
+        // All Sites (P9 Issue 54): the verified guard's own shifts on every site, as one row; the guard
+        // comes from the server session. Single Site: the chosen site's whole roster, as before.
+        var requestedAllSites = isAllSitesView;
         $.ajax({
-            url: '/roster/GuardRosterAction?handler=LoadRosterForSite',
+            url: requestedAllSites
+                ? '/roster/GuardRosterAction?handler=LoadRosterForGuardAllSites'
+                : '/roster/GuardRosterAction?handler=LoadRosterForSite',
             type: 'GET',
-            data: { siteId: currentGuardSiteId, startDate: guardRosterStartDate, isEditMode: isEditMode },
+            data: requestedAllSites
+                ? { startDate: guardRosterStartDate }
+                : { siteId: currentGuardSiteId, startDate: guardRosterStartDate, isEditMode: isEditMode },
             success: function (res) {
+                if (requestedAllSites !== isAllSitesView) return; // the view was toggled while this was loading
                 tbody.empty();
                 thead.find('th:not(:first-child)').remove();
                 tfoot.find('td:not(:first-child)').remove();
@@ -1808,7 +1886,11 @@
                             today.setHours(0,0,0,0);
                             var isFutureOrToday = shiftDate >= today;
 
+                            // All Sites (P9 Issue 54): each card carries its own site's week lock; the row has none.
+                            var isShiftLocked = isAllSitesView ? !!s.siteLocked : isRowLocked;
+
                             rowHtml += '<div class="guard-shift-card clickable-shift ' + (isRelief ? 'shift-relief ' : '') + statusClass + ' ' + typeClass + '" draggable="' + (isEditMode && !isRowLocked) + '" ' +
+                                'data-locked="' + isShiftLocked + '" ' + (isAllSitesView && s.siteLocked ? 'title="' + escapeGuardRosterHtml(s.siteName) + ' - this week is locked" ' : '') +
                                 'data-shift-id="' + s.id + '" data-status="' + s.status + '" data-type="' + s.shiftType + '" data-guard-id="' + s.guardId + '" data-relief-guard-id="' + (s.reliefGuardId || '') + '" data-is-future="' + isFutureOrToday + '" ' +
                                 'data-guard-name="' + (s.guardName || '') + '" data-shift-start="' + s.shiftStart + '" data-shift-end="' + s.shiftEnd + '" ' +
                                 'data-provider-name="' + (s.providerName || '') + '" data-relief-provider-name="' + (s.reliefProviderName || '') + '" ' +
@@ -1819,7 +1901,12 @@
                                 (isEditMode && !isRowLocked ? '<span class="btn-delete-shift" onclick="deleteGuardRosterShift(event, ' + s.id + ')"><i class="fa fa-times"></i></span>' : '') +
                                 (isEditMode && !isRowLocked ? '<span class="btn-edit-shift" onclick="openEditShiftModal(' + s.id + ', ' + s.groupId + ', ' + row.siteId + ')"><i class="fa fa-pencil"></i></span>' : '') +
                                 (belongsToLoggedGuard && !isEditMode ? '<i class="fa fa-pencil guard-edit-icon" title="Your Shift"></i>' : '') +
-                                '<div class="text-truncate font-weight-bold">' + 
+                                // All Sites (P9 Issue 54): which site the shift is on
+                                (isAllSitesView && s.siteName
+                                    ? '<div class="guard-shift-site text-truncate" title="' + escapeGuardRosterHtml(s.siteName) + '"><i class="fa fa-map-marker mr-1"></i>' + escapeGuardRosterHtml(s.siteName) +
+                                      (s.siteLocked ? ' <i class="fa fa-lock ml-1" title="This week is locked for this site"></i>' : '') + '</div>'
+                                    : '') +
+                                '<div class="text-truncate font-weight-bold">' +
                                     (isRelief ? '<span class="guard-relief-badge">R</span>' : '<i class="fa fa-user mr-1 small opacity-75"></i>') + 
                                     (s.reliefGuardName || s.reliefProviderName || s.guardName || 'Unassigned') + 
                                 '</div>' +
@@ -1913,8 +2000,12 @@
 
                 checkRemunerationVisibility();
             },
-            error: function() {
-                tbody.html('<tr><td colspan="8" class="text-center py-5 text-danger font-weight-bold"><i class="fa fa-exclamation-triangle mr-2"></i> FAILED TO LOAD ROSTER DATA</td></tr>');
+            error: function(xhr) {
+                if (requestedAllSites !== isAllSitesView) return;
+                var msg = (requestedAllSites && xhr && xhr.status === 401)
+                    ? 'YOUR SIGN-IN HAS EXPIRED. PLEASE CLOSE THE ROSTER AND SIGN IN AGAIN.'
+                    : 'FAILED TO LOAD ROSTER DATA';
+                tbody.html('<tr><td colspan="8" class="text-center py-5 text-danger font-weight-bold"><i class="fa fa-exclamation-triangle mr-2"></i> ' + msg + '</td></tr>');
             }
         });
     }
@@ -2393,7 +2484,7 @@
     // * Note: Guards cannot reset back to Orange (Pending) once interacted.
     $(document).on('click', '.clickable-shift', function(e) {
         if ($(e.target).closest('.btn-delete-shift, .btn-edit-shift').length) return;
-        if (isWeekLocked) return;
+        if (isWeekLocked || $(this).attr('data-locked') === 'true') return; // data-locked: the card's own site week (All Sites)
         var card = $(this);
         var shiftId = card.data('shift-id');
         var currentStatus = parseInt(card.data('status'));
@@ -2518,6 +2609,10 @@
                 $('#loader').hide();
             }
         });
+    }
+
+    function escapeGuardRosterHtml(text) {
+        return $('<div>').text(text == null ? '' : String(text)).html().replace(/"/g, '&quot;');
     }
 
     function truncateGuardName(str, num) {
