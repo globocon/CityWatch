@@ -337,7 +337,14 @@ namespace CityWatch.Web.Pages.Admin
 
             bool isSystemAdmin = AuthUserHelper.IsAdminUserLoggedIn || AuthUserHelper.IsAdminGlobal || AuthUserHelper.IsAdminPowerUser;
             bool isRosterAdmin = isSuccess && guard != null && (guard.IsAdminRosterAccess || guard.IsAdminRosterBaseAccess || guard.IsAdminRosterGSAccess);
-            
+
+            // P9 Issue 54: the guard verified here is the one whose shifts the roster's "All Sites" view
+            // lists (GuardRosterAction LoadRosterForGuardAllSites), so it comes from the server, not the browser.
+            if (isSuccess && guardId.HasValue)
+                HttpContext.Session.SetInt32(GuardRosterSession.VerifiedGuardIdKey, guardId.Value);
+            else
+                HttpContext.Session.Remove(GuardRosterSession.VerifiedGuardIdKey);
+
             return new JsonResult(new { 
                 success = isSuccess || isSystemAdmin, 
                 message = message, 
