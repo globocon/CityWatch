@@ -1227,10 +1227,17 @@ namespace CityWatch.Kpi.Services
                 {
                     if (!isAutoRunFromScheduler)
                     {
-                        reportEndDate = reportStartDate;
+                        // Report the Mon-Sun week containing the picked date. If that week
+                        // has not finished yet, stop at yesterday (today's data is incomplete).
                         int diff = (7 + (reportStartDate.DayOfWeek - DayOfWeek.Monday)) % 7;
                         DateTime startOfWeek = reportStartDate.AddDays(-1 * diff).Date;
+                        DateTime endOfWeek = startOfWeek.AddDays(6);
+                        DateTime yesterday = DateTime.Today.AddDays(-1);
                         reportStartDate = startOfWeek;
+                        reportEndDate = endOfWeek < yesterday ? endOfWeek : yesterday;
+                        // Current week picked on its Monday: nothing finished yet, so report Monday alone.
+                        if (reportEndDate < reportStartDate)
+                            reportEndDate = reportStartDate;
                     }
                     else
                     {
