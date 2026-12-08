@@ -191,7 +191,12 @@ namespace CityWatch.Web.Services
             if (siteDone && patrolDone)
             {
                 _irDataProvider.MarkAsUploaded(incidentReport.Id);
-                File.Move(fileToUpload, Path.Combine(_ReportRootDir, "Archive", incidentReport.FileName), true);
+
+                // Archive only once the site folder has it. A patrol IR for a site with no Dropbox
+                // folder is marked uploaded but its file stays in ToDropbox.
+                if (sendToSite)
+                    File.Move(fileToUpload, Path.Combine(_ReportRootDir, "Archive", incidentReport.FileName), true);
+
                 return UploadOutcome.Uploaded;
             }
 
