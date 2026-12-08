@@ -759,11 +759,7 @@ namespace CityWatch.Web.API
                     List<Mp3File> audio,
                     List<Mp3File> multimedia) cachedData))
                 {
-                    List<DropdownItem> cache_clientTypes = new List<DropdownItem>();
-                    try { cache_clientTypes = GetUserClientTypesWithId(request.userId); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
-
-                    List<ClientSiteDto> cache_clientSites = new List<ClientSiteDto>();
-                    try { var unFilteredClientSites = GetClientSitesForIR(); cache_clientSites = unFilteredClientSites.Where(cs => cache_clientTypes.Any(ct => ct.Id == cs.TypeId)).ToList(); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
+                    var (cache_clientTypes, cache_clientSites) = GetOfflineIrClientTypesAndSites(request.userId, request.clientsiteId);
 
                     List<Data.Providers.FeedbackTemplateViewModel> cache_feedbackTemplates = new List<Data.Providers.FeedbackTemplateViewModel>();
                     try { cache_feedbackTemplates = GetAndReturnFeedbackTemplates(); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
@@ -959,11 +955,7 @@ namespace CityWatch.Web.API
                     List<Mp3File> audio,
                     List<Mp3File> multimedia) cachedData))
                 {
-                    List<DropdownItem> cache_clientTypes = new List<DropdownItem>();
-                    try { cache_clientTypes = GetUserClientTypesWithId(request.userId); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
-
-                    List<ClientSiteDto> cache_clientSites = new List<ClientSiteDto>();
-                    try { var unFilteredClientSites = GetClientSitesForIR(); cache_clientSites = unFilteredClientSites.Where(cs => cache_clientTypes.Any(ct => ct.Id == cs.TypeId)).ToList(); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
+                    var (cache_clientTypes, cache_clientSites) = GetOfflineIrClientTypesAndSites(request.userId, request.clientsiteId);
 
                     List<Data.Providers.FeedbackTemplateViewModel> cache_feedbackTemplates = new List<Data.Providers.FeedbackTemplateViewModel>();
                     try { cache_feedbackTemplates = GetAndReturnFeedbackTemplates(); } catch (Exception ex) { Console.WriteLine(ex.ToString()); }
@@ -6545,6 +6537,71 @@ namespace CityWatch.Web.API
                 msg = ex.Message;
                 return (rtn, msg, _filename);
             }
+        }
+
+        /// <summary>
+        /// Client types and sites the mobile app caches at sign-in for offline Incident Reports (the
+        /// IR page's Client Type / Client Site pickers and client site search).
+        ///   Normal sign-in: the user's client types (UserClientSiteAccess) and their sites - unchanged.
+        ///   PCAR site sign-in (P8 IR client site search): every active client type and every active site,
+        ///   so a patrol car guard can raise an IR for any site whatever the user's site access,
+        ///   like the web Incident Register's client site search.
+        /// Sites are only sent for client types in the list: the app stores sites with a foreign key to
+        /// their type. Both lists are sorted A-Z. The caller caches the result per user + sign-in site.
+        /// </summary>
+        private (List<DropdownItem> clientTypes, List<ClientSiteDto> clientSites) GetOfflineIrClientTypesAndSites(int userId, int clientSiteId)
+        {
+            var clientTypes = new List<DropdownItem>();
+            var clientSites = new List<ClientSiteDto>();
+
+            // If the sign-in site can't be read, fall back to the normal (user's client types) lists
+            var isPcarSignIn = false;
+            try
+            {
+                isPcarSignIn = _clientDataProvider.GetClientSiteDetailsWithId(clientSiteId).FirstOrDefault()?.PatrolTourMode
+                               == CityWatch.Data.Enums.PatrolTouringMode.PCAR;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.ToString());
+            }
+
+            // Normal sign-in: as before, the user's client types are read on their own (this handles its
+            // own errors), so they are still sent even if the site list below fails
+            // Sorted A-Z for the phone ("Select" stays first)
+            if (!isPcarSignIn)
+                clientTypes = GetUserClientTypesWithId(userId)
+                    .OrderBy(t => t.Name == "Select" ? 0 : 1)
+                    .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+            try
+            {
+                var allSites = GetClientSitesForIR();
+
+                if (isPcarSignIn)
+                {
+                    // Active client types that have active sites, "Name (site count)" like GetUserClientTypesWithId
+                    var siteCounts = allSites.GroupBy(s => s.TypeId).ToDictionary(g => g.Key, g => g.Count());
+                    clientTypes.Add(new DropdownItem { Id = 0, Name = "Select" });
+                    clientTypes.AddRange(_clientDataProvider.GetClientTypes()
+                        .Where(t => siteCounts.ContainsKey(t.Id))
+                        .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(t => new DropdownItem { Id = t.Id, Name = $"{t.Name} ({siteCounts[t.Id]})" }));
+                }
+
+                var typeIds = clientTypes.Select(t => t.Id).ToHashSet();
+                clientSites = allSites
+                    .Where(cs => typeIds.Contains(cs.TypeId))
+                    .OrderBy(cs => cs.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.ToString());
+            }
+
+            return (clientTypes, clientSites);
         }
 
         private List<DropdownItem> GetUserClientTypesWithId(int userId, int? clientTypeId = null)
