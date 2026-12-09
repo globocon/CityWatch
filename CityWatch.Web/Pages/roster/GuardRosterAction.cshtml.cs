@@ -70,6 +70,9 @@ namespace CityWatch.Web.Pages.roster
                 .OrderBy(x => x.ShiftStart)
                 .ToListAsync();
 
+            // P9 Issue 33: allowances per shift, costed separately from the shift pay
+            var allowanceMap = await RosterAllowanceHelper.LoadForShiftsAsync(_context, schedules, startDate);
+
             var site = await _context.ClientSites.Include(s => s.ClientType).FirstOrDefaultAsync(x => x.Id == siteId);
 
             var statusObj = await _context.RosterSiteWeekStatuses
@@ -140,7 +143,8 @@ namespace CityWatch.Web.Pages.roster
                                         sellRate = RosterPayHelper.GetSellRate(s),
                                         buyRate = RosterPayHelper.GetGuardPayRate(s),
                                         payRateId = s.PayRateId,
-                                        payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null
+                                        payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null,
+                                        allowances = allowanceMap[s.Id]
                                     })
                                     .ToList<object>();
                                 days.Add(dayShifts);
@@ -200,7 +204,8 @@ namespace CityWatch.Web.Pages.roster
                                 sellRate = RosterPayHelper.GetSellRate(s),
                                 buyRate = RosterPayHelper.GetGuardPayRate(s),
                                 payRateId = s.PayRateId,
-                                payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null
+                                payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null,
+                                allowances = allowanceMap[s.Id]
                             })
                             .ToList<object>();
                         days.Add(dayShifts);
@@ -266,6 +271,9 @@ namespace CityWatch.Web.Pages.roster
                 .AsSplitQuery()
                 .ToListAsync();
 
+            // P9 Issue 33: allowances per shift, costed separately from the shift pay
+            var allowanceMap = await RosterAllowanceHelper.LoadForShiftsAsync(_context, schedules, startDate);
+
             var siteIds = schedules.Select(s => s.ClientSiteId).Distinct().ToList();
             var lockedStatuses = new[] { "INVOICED", "PAID", "CANCELLED" };
             var lockedSiteIds = (await _context.RosterSiteWeekStatuses
@@ -310,7 +318,8 @@ namespace CityWatch.Web.Pages.roster
                         sellRate = RosterPayHelper.GetSellRate(s),
                         buyRate = RosterPayHelper.GetGuardPayRate(s),
                         payRateId = s.PayRateId,
-                        payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null
+                        payRateGroupId = s.PayRate != null ? s.PayRate.PayRateGroupId : (int?)null,
+                        allowances = allowanceMap[s.Id]
                     })
                     .ToList<object>();
                 days.Add(dayShifts);

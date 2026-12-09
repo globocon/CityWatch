@@ -327,6 +327,9 @@ namespace CityWatch.Data.Providers
         void DeletePHStates(int CalendarEventId);
 
         List<RosterSchedule> GetGuardRosterDetails(int guardId, DateTime startDate, DateTime endDate);
+
+        /// <summary>P9 Issue 33: allowances of the given roster shifts, costed (see RosterAllowanceHelper). Key = shift Id.</summary>
+        Dictionary<int, List<ShiftAllowanceLine>> GetRosterShiftAllowances(List<RosterSchedule> shifts, DateTime weekStart);
     }
 
     public class ClientDataProvider : IClientDataProvider
@@ -4359,6 +4362,11 @@ namespace CityWatch.Data.Providers
                 .Include(x => x.PayRate)
                 .OrderBy(x => x.ShiftStart)
                 .ToList();
+        }
+
+        public Dictionary<int, List<ShiftAllowanceLine>> GetRosterShiftAllowances(List<RosterSchedule> shifts, DateTime weekStart)
+        {
+            return RosterAllowanceHelper.LoadForShifts(_context, shifts ?? new List<RosterSchedule>(), weekStart);
         }
     }
 

@@ -555,7 +555,8 @@
                     <div class="table-responsive">
                         <table class="table table-hover mb-0 remuneration-table" id="remuneration-summary-table">
                             <thead>
-                                <tr>
+                                @* P9 Issue 33: allowance columns are added between Total Amount and Paid by updateRemunerationSummary() *@
+                                <tr id="remuneration-summary-head">
                                     <th class="px-3">Guard Name</th>
                                     <th class="text-right" style="width: 130px;">Total Amount</th>
                                     <th class="text-center" style="width: 70px;">Paid</th>
@@ -845,8 +846,16 @@
                     </div>
                 </div>
 
+                @* P9 Issue 33 (steps 4-5): allowance list + picker, drawn by wwwroot/js/shiftallowances.js.
+                   Inside the body (not under the footer) so saved allowances are on screen when editing. *@
+                <div id="geModalAllowancesPanel" class="border rounded px-2 py-2 bg-light" style="display: none;"></div>
+
             </div>
             <div class="modal-footer bg-light">
+                @* P9 Issue 33 (steps 4-5): opens the allowance list (geModalAllowancesPanel, in the body above) *@
+                <button type="button" class="btn btn-link text-dark font-weight-bold p-0 mr-auto" id="btnGeAllowances" style="text-decoration: none;">
+                    <i class="fa fa-plus-circle text-success mr-1" style="font-size: 1.2rem; vertical-align: middle;"></i> Allowances
+                </button>
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                 <button type="button" class="btn btn-primary px-4 font-weight-bold" id="btnSaveGuardEditShift">SAVE SHIFT</button>
             </div>
@@ -855,6 +864,7 @@
 </div>
 
 
+<script src="~/js/shiftallowances.js" asp-append-version="true"></script>
 <script>
     var guardRosterStartDate = null;
     var currentGuardSiteId = null;
@@ -872,6 +882,16 @@
     // P9 Issue 54 - Single Site / All Sites toggle (guards from RoosterHub only)
     var canToggleAllSites = false;
     var isAllSitesView = false;
+
+    // P9 Issue 33 (steps 4-5): Allowances picker in this popup's Add/Edit Shift (wwwroot/js/shiftallowances.js).
+    // $ figures only for an admin with the $ (financial) toggle on, like the rest of the roster.
+    var guardAllowances = ShiftAllowances.create({
+        button: '#btnGeAllowances',
+        panel: '#geModalAllowancesPanel',
+        startInput: '#geModalShiftStart',
+        endInput: '#geModalShiftEnd',
+        showValues: function () { return isAdminRoster && isAdminFinancialsOn; }
+    });
 
     // Public Holiday Orange Sun SVG
     const phIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" style="width: 16px; height: 16px; fill: #FFA500; vertical-align: middle; margin-left: 4px;"><path d="M608 384h-141.2c-7.1 0-14.1-2.1-20.1-6.1L382.5 335.1l-64.2-42.8L192 384H32c-17.7 0-32-14.3-32-32s14.3-32 32-32h155.6l69.8-46.5c10.3-6.9 23.9-6.9 34.2 0l64.4 42.9 85.5 28.5H608c17.7 0 32 14.3 32 32s-14.3 32-32 32zM32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32h576c17.7 0 32 14.3 32 32s-14.3 32-32 32H32zM280.4 224l-59.3-59.3-59.3 59.3 59.3 59.3 59.3-59.3zM256 0c-43.8 0-82.6 25.1-102.3 62.4l-31.1-10.4c-8.4-2.8-17.5 1.7-20.3 10.1s1.7 17.5 10.1 20.3l31.1 10.4c.1 3.5.3 7 1.1 10.4 12.4 56.6 62.1 98.8 121.4 98.8s109-42.2 121.4-98.8c.8-3.5.9-7 1.1-10.4l31.1-10.4c8.4-2.8 12.9-11.9 10.1-20.3s-11.9-12.9-20.3-10.1l-31.1 10.4C338.6 25.1 299.8 0 256 0z"/></svg>`;
@@ -1460,6 +1480,8 @@
         if (!lastGuardRosterData || !lastGuardRosterData.results) return;
 
         var entities = {}; // Key: guardId ?? ("P_" + providerName)
+        // P9 Issue 33: allowances are summed per guard into their own columns, separate from the pay total.
+        var allowanceCols = {}; // allowanceId -> description
         var weekStart = guardRosterStartDate;
         var weekEnd = new Date(weekStart);
         weekEnd.setDate(weekEnd.getDate() + 6);
@@ -1477,19 +1499,35 @@
                     if (!guardName) return;
 
                     if (!entities[key]) {
-                        entities[key] = { id: guardId, name: guardName, provider: !guardId ? guardName : null, total: 0 };
+                        entities[key] = { id: guardId, name: guardName, provider: !guardId ? guardName : null, total: 0, allowances: {} };
                     }
-                    
+
                     var duration = parseFloat(s.durationHours) || 0;
                     var payRate = s.buyRate || 0;
                     entities[key].total += (payRate * duration);
+
+                    (s.allowances || []).forEach(function(a) {
+                        allowanceCols[a.allowanceId] = a.description;
+                        entities[key].allowances[a.allowanceId] = (entities[key].allowances[a.allowanceId] || 0) + (a.amount || 0);
+                    });
                 });
             });
         });
 
+        // Header: Guard Name | Total Amount | <one column per allowance used this week> | Paid | Notes
+        var allowanceIds = Object.keys(allowanceCols).sort(function(a, b) {
+            return allowanceCols[a].localeCompare(allowanceCols[b]);
+        });
+        var headHtml = '<th class="px-3">Guard Name</th><th class="text-right" style="width: 130px;">Total Amount</th>';
+        allowanceIds.forEach(function(id) {
+            headHtml += '<th class="text-right" style="width: 110px; color: #ff3d00 !important;" title="Allowance - paid on top of the shift pay">' + ShiftAllowances.escape(allowanceCols[id]) + '</th>';
+        });
+        headHtml += '<th class="text-center" style="width: 70px;">Paid</th><th>Notes</th>';
+        $('#remuneration-summary-head').html(headHtml);
+
         var entityKeys = Object.keys(entities);
         if (entityKeys.length === 0) {
-            $('#remuneration-summary-body').html('<tr><td colspan="4" class="text-center text-muted p-3 small">No guards to summarize.</td></tr>');
+            $('#remuneration-summary-body').html('<tr><td colspan="' + (4 + allowanceIds.length) + '" class="text-center text-muted p-3 small">No guards to summarize.</td></tr>');
             return;
         }
 
@@ -1511,10 +1549,19 @@
                 });
 
                 var grandTotal = 0;
+                var allowanceTotals = {};
 
                 sortedKeys.forEach(function(key) {
                     var ent = entities[key];
                     grandTotal += ent.total;
+
+                    var allowanceCells = '';
+                    allowanceIds.forEach(function(id) {
+                        var has = ent.allowances.hasOwnProperty(id);
+                        var amt = ent.allowances[id] || 0;
+                        allowanceTotals[id] = (allowanceTotals[id] || 0) + amt;
+                        allowanceCells += '<td class="text-right font-weight-bold" style="color: #ff3d00;">' + (has ? '$' + amt.toFixed(2) : '') + '</td>';
+                    });
 
                     var dbItem = res.results.find(function(x) { 
                         if (ent.id) return x.guardId == ent.id;
@@ -1524,6 +1571,7 @@
                     var rowHtml = '<tr>' +
                         '<td class="px-3 font-weight-bold">' + ent.name + '</td>' +
                         '<td class="text-right remuneration-total">$' + ent.total.toFixed(2) + '</td>' +
+                        allowanceCells +
                         '<td class="text-center">' +
                             '<input type="checkbox" class="paid-checkbox" data-guardid="' + (ent.id || '') + '" data-providername="' + (ent.provider || '') + '" data-total="' + ent.total + '" ' + (dbItem.isPaid ? 'checked' : '') + ' ' + (isWeekLocked ? 'disabled' : '') + ' />' +
                         '</td>' +
@@ -1538,6 +1586,9 @@
                 tbody.append('<tr class="bg-light font-weight-bold">' +
                     '<td class="px-3 text-uppercase text-muted small">Summary Total</td>' +
                     '<td class="text-right" style="color: #ff3d00; border-top: 2px solid #dee2e6;">$' + grandTotal.toFixed(2) + '</td>' +
+                    allowanceIds.map(function(id) {
+                        return '<td class="text-right" style="color: #ff3d00; border-top: 2px solid #dee2e6;">$' + (allowanceTotals[id] || 0).toFixed(2) + '</td>';
+                    }).join('') +
                     '<td colspan="2"></td>' +
                     '</tr>');
 
@@ -1918,10 +1969,12 @@
                                     '<div style="font-weight: 800; color: #0056b3; font-size: 11px; margin-top: 1px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">' + (s.reliefGuardId ? s.reliefProviderName : s.guardProvider) + (s.callsignName ? ' (' + s.callsignName + ')' : '') + '</div>' : 
                                     (!isAdminSupplierOn && s.callsignName ? '<div class="mt-1 font-weight-bold" style="font-size: 9px; color: inherit; opacity: 0.8;">' + s.callsignName + '</div>' : '')
                                 ) +
-                                (isAdminFinancialsOn ? 
-                                    '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + ((adminRateType == 'sell' ? s.sellRate : s.buyRate) * duration).toFixed(2) + '</div>' : 
+                                (isAdminFinancialsOn ?
+                                    '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + ((adminRateType == 'sell' ? s.sellRate : s.buyRate) * duration).toFixed(2) + '</div>' :
                                     ''
-                                );
+                                ) +
+                                // P9 Issue 33: allowances shown separately from the shift pay, only with $ on
+                                (isAdminFinancialsOn ? ShiftAllowances.cardHtml(s.allowances, adminRateType) : '');
                             
                             rowHtml += '</div>';
                         });
@@ -2075,7 +2128,8 @@
         $('#geModalShiftEnd').val('16:00');
         $('#geModalShiftType').val('Regular').trigger('change');
         $('#geModalAdhocOffsiteText').val('');
-        
+        guardAllowances.reset(); // P9 Issue 33
+
         // Auto-select Pay Rate Group (Payment Profile) if default exists
         $.ajax({
             url: '/roster/Booking?handler=SiteDefaultAssignment',
@@ -2226,7 +2280,8 @@
         }
         
         $('#geModalPayRate').val(card.data('buy-rate'));
-        
+        guardAllowances.loadForShift(shiftId); // P9 Issue 33
+
         $('#guardAddShiftModal').modal('show');
     }
 
@@ -2352,6 +2407,7 @@
                     ignoreUnavailability: ignoreUnavail
                 };
 
+                $.extend(postData1, guardAllowances.postData()); // P9 Issue 33: both halves keep the allowances
                 var postData2 = Object.assign({}, postData1);
                 postData2.start = nextDateStr + 'T00:01';
                 postData2.end = nextDateStr + 'T' + endTime;
@@ -2397,6 +2453,7 @@
             adhocOffsiteText: adhocOffsiteText,
             ignoreUnavailability: ignoreUnavail
         };
+        $.extend(postData, guardAllowances.postData()); // P9 Issue 33
 
         var token = $('input[name="__RequestVerificationToken"]').val();
 

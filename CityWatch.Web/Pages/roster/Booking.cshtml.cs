@@ -400,6 +400,9 @@ namespace CityWatch.Web.Pages.roster
                 .Include(x => x.PayRate)
                 .ToListAsync();
 
+            // P9 Issue 33: allowances per shift, costed separately from the shift pay
+            var allowanceMap = await RosterAllowanceHelper.LoadForShiftsAsync(_context, schedules, startDate);
+
             // Site Status Integration (Read-Only)
             // Fetches the current roster status (Paid, Invoiced, Cancelled) for each site from RosterSiteWeekStatuses.
             // This is used to display status stamps in the Booking grid for informational purposes.
@@ -452,7 +455,8 @@ namespace CityWatch.Web.Pages.roster
                             reliefReason = s.ReliefReason ?? "",
                             reliefReasonOther = s.ReliefReasonOther ?? "",
                             shiftType = s.ShiftType ?? "Regular",
-                            adhocOffsiteText = s.AdhocOffsiteText ?? ""
+                            adhocOffsiteText = s.AdhocOffsiteText ?? "",
+                            allowances = allowanceMap[s.Id]
                         })
                         .ToList();
                 }).ToList()
@@ -603,8 +607,12 @@ namespace CityWatch.Web.Pages.roster
         //p7-PayRateOverwriteFix (12 Oct 2026, PR #1845): removed the "decimal? payRate = null" parameter that sat
         // after adhocOffsiteText. REVERT: add ", decimal? payRate = null" back before "bool ignoreUnavailability".
         // Full revert list for this fix: DbScript/383_Create_Table_PayRatesHist.sql, "HOW TO REVERT".
-        public async Task<IActionResult> OnPostAddShift(int groupId, int siteId, DateTime start, DateTime end, int? guardId, string providerName, int? payRateId, int? shiftId, int? callsignId, int? reliefGuardId, string reliefProviderName, string reliefReason, string reliefReasonOther, string shiftType, int? status, string adhocOffsiteText, bool ignoreUnavailability = false)
+        public async Task<IActionResult> OnPostAddShift(int groupId, int siteId, DateTime start, DateTime end, int? guardId, string providerName, int? payRateId, int? shiftId, int? callsignId, int? reliefGuardId, string reliefProviderName, string reliefReason, string reliefReasonOther, string shiftType, int? status, string adhocOffsiteText, bool ignoreUnavailability = false, string allowanceIds = null, bool allowancesSubmitted = false)
         {
+            // P9 Issue 33 (steps 4-5): allowanceIds = comma list of Allowances.Id picked in the popup.
+            // Only applied when allowancesSubmitted is true, so other callers (drag/copy, split, status
+            // changes) that don't send allowances leave the shift's allowances as they are.
+
             //p7-PayRateOverwriteFix-start (12 Oct 2026, Dileep, PR #1845)
             // A shift save must NEVER change the master pay rate.
             //
@@ -768,7 +776,10 @@ namespace CityWatch.Web.Pages.roster
 
                 // 1. Save the actual shift change first
                 await _context.SaveChangesAsync();
-                
+
+                // P9 Issue 33: allowances picked in the popup
+                var allowancesChanged = allowancesSubmitted && await SaveShiftAllowancesAsync(existing, allowanceIds);
+
                 // Queue web cancellation email if applicable
                 if (finalStatus == RosterShiftStatus.Declined || finalStatus == RosterShiftStatus.Cancelled)
                 {
@@ -814,6 +825,7 @@ namespace CityWatch.Web.Pages.roster
                     }
                     if (oldStart != start || oldEnd != end) changes.Add("Time changed");
                     if (oldStatusVal != (int)finalStatus) changes.Add($"Status changed to {finalStatus}");
+                    if (allowancesChanged) changes.Add("Allowances changed");
 
                     string detailedMessage = changes.Count > 0 ? string.Join(", ", changes) : "Shift updated (no major changes)";
 
@@ -895,6 +907,12 @@ namespace CityWatch.Web.Pages.roster
                 _context.RosterSchedules.Add(schedule);
                 await _context.SaveChangesAsync();
 
+                // P9 Issue 33: allowances picked in the popup (needs the new shift's Id)
+                if (allowancesSubmitted)
+                {
+                    await SaveShiftAllowancesAsync(schedule, allowanceIds);
+                }
+
                 try
                 {
                     var userIdString = HttpContext.User.Claims.FirstOrDefault(c => c.Type == System.Security.Claims.ClaimTypes.Sid)?.Value;
@@ -939,6 +957,133 @@ namespace CityWatch.Web.Pages.roster
 
                 return new JsonResult(new { success = true, id = schedule.Id });
             }
+        }
+
+        // ------------------------------------------------------------------------------------------
+        // P9 Issue 33 (steps 4-5) - Allowances on a shift (Add/Edit Shift > Allowances).
+        // ------------------------------------------------------------------------------------------
+
+        /// <summary>Allowances that can be picked in the shift popup (Admin > Settings > HR Settings > Allowances).</summary>
+        public JsonResult OnGetSearchAllowances()
+        {
+            var results = _configDataProvider.GetAllowances()
+                .Select(a => new
+                {
+                    id = a.Id,
+                    description = a.Description,
+                    fq = a.FQ ?? "",
+                    rate = a.GuardPayRate,
+                    sellRate = a.SellRateToClient
+                })
+                .ToList();
+            return new JsonResult(new { results });
+        }
+
+        /// <summary>Allowances saved on one shift, for the Edit Shift popup. Includes ones since removed from the master list.</summary>
+        public async Task<JsonResult> OnGetShiftAllowances(int shiftId)
+        {
+            var results = await _context.RosterScheduleAllowances
+                .Where(x => x.RosterScheduleId == shiftId)
+                .OrderBy(x => x.Allowance.Description)
+                .Select(x => new
+                {
+                    id = x.AllowanceId,
+                    description = x.Allowance.Description,
+                    fq = x.Allowance.FQ ?? "",
+                    rate = x.Allowance.GuardPayRate,
+                    sellRate = x.Allowance.SellRateToClient
+                })
+                .ToListAsync();
+            return new JsonResult(new { results });
+        }
+
+        /// <summary>
+        /// Makes the shift's allowances exactly the ones picked (each allowance once only).
+        /// A "Per week" allowance is paid once a week, but is shown on every day the guard works:
+        /// adding one also tags the guard's other Mon-Fri shifts at the same site in the same roster
+        /// week, and removing one takes it off them again. RosterAllowanceHelper pays it only once.
+        /// Returns true when anything on this shift changed.
+        /// </summary>
+        private async Task<bool> SaveShiftAllowancesAsync(RosterSchedule shift, string allowanceIds)
+        {
+            var requestedIds = (allowanceIds ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => int.TryParse(x, out var id) ? id : 0)
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+
+            var current = await _context.RosterScheduleAllowances
+                .Where(x => x.RosterScheduleId == shift.Id)
+                .ToListAsync();
+            var currentIds = current.Select(x => x.AllowanceId).ToHashSet();
+
+            // Only real allowances; a removed (IsDeleted) one may stay if the shift already had it.
+            var involvedIds = requestedIds.Union(currentIds).ToList();
+            var masters = await _context.Allowances
+                .Where(a => involvedIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.FQ, a.IsDeleted })
+                .ToListAsync();
+            var keepIds = masters
+                .Where(a => requestedIds.Contains(a.Id) && (!a.IsDeleted || currentIds.Contains(a.Id)))
+                .Select(a => a.Id)
+                .ToHashSet();
+
+            var removed = current.Where(x => !keepIds.Contains(x.AllowanceId)).ToList();
+            var addedIds = keepIds.Where(id => !currentIds.Contains(id)).ToList();
+            if (removed.Count == 0 && addedIds.Count == 0) return false;
+
+            _context.RosterScheduleAllowances.RemoveRange(removed);
+            foreach (var id in addedIds)
+            {
+                _context.RosterScheduleAllowances.Add(new RosterScheduleAllowance { RosterScheduleId = shift.Id, AllowanceId = id });
+            }
+
+            // Per week: copy to / remove from the guard's other shifts this roster week at this site.
+            var weeklyIds = masters.Where(a => RosterAllowanceHelper.IsWeekly(a.FQ)).Select(a => a.Id).ToHashSet();
+            var weeklyAdded = addedIds.Where(weeklyIds.Contains).ToList();
+            var weeklyRemoved = removed.Select(x => x.AllowanceId).Where(weeklyIds.Contains).ToList();
+            // The guard who works the shift; a company-only relief has no guard to carry it.
+            var workerGuardId = shift.ReliefGuardId
+                ?? (RosterPayHelper.IsCompanyOnlyRelief(shift) ? null : shift.GuardId);
+
+            if (workerGuardId.HasValue && (weeklyAdded.Count > 0 || weeklyRemoved.Count > 0))
+            {
+                var weekStart = StartOfWeek(shift.ShiftStart, GetFirstDayOfWeek());
+                var weekEnd = weekStart.AddDays(7);
+                var siblings = await _context.RosterSchedules
+                    .Where(RosterConflictHelper.IsWorkedBy(workerGuardId.Value))
+                    .Where(x => !x.IsDeleted && x.Id != shift.Id && x.ClientSiteId == shift.ClientSiteId &&
+                                x.ShiftStart >= weekStart && x.ShiftStart < weekEnd)
+                    .Select(x => new { x.Id, x.ShiftStart })
+                    .ToListAsync();
+
+                if (siblings.Count > 0)
+                {
+                    var siblingIds = siblings.Select(x => x.Id).ToList();
+                    var weeklyChanged = weeklyAdded.Concat(weeklyRemoved).ToList();
+                    var siblingRows = await _context.RosterScheduleAllowances
+                        .Where(x => siblingIds.Contains(x.RosterScheduleId) && weeklyChanged.Contains(x.AllowanceId))
+                        .ToListAsync();
+
+                    _context.RosterScheduleAllowances.RemoveRange(siblingRows.Where(x => weeklyRemoved.Contains(x.AllowanceId)));
+
+                    var weekdaySiblings = siblings.Where(x => x.ShiftStart.DayOfWeek != DayOfWeek.Saturday && x.ShiftStart.DayOfWeek != DayOfWeek.Sunday);
+                    foreach (var sibling in weekdaySiblings)
+                    {
+                        foreach (var id in weeklyAdded)
+                        {
+                            if (!siblingRows.Any(x => x.RosterScheduleId == sibling.Id && x.AllowanceId == id))
+                            {
+                                _context.RosterScheduleAllowances.Add(new RosterScheduleAllowance { RosterScheduleId = sibling.Id, AllowanceId = id });
+                            }
+                        }
+                    }
+                }
+            }
+
+            await _context.SaveChangesAsync();
+            return true;
         }
 
         public JsonResult OnGetSearchPayRates(string search, int? groupId, int? id)
@@ -1296,6 +1441,9 @@ namespace CityWatch.Web.Pages.roster
                 .Include(x => x.PayRate)
                 .ToListAsync();
 
+            // P9 Issue 33: allowances per shift, costed separately from the shift pay
+            var allowanceMap = await RosterAllowanceHelper.LoadForShiftsAsync(_context, schedules, startDate);
+
             var rosterData = new List<object>();
 
             foreach (var bp in binderProjects.OrderBy(x => x.SortOrder).ThenBy(x => x.Id))
@@ -1358,7 +1506,8 @@ namespace CityWatch.Web.Pages.roster
                                 reliefReason = s.ReliefReason ?? "",
                                 reliefReasonOther = s.ReliefReasonOther ?? "",
                                 shiftType = s.ShiftType ?? "Regular",
-                                adhocOffsiteText = s.AdhocOffsiteText ?? ""
+                                adhocOffsiteText = s.AdhocOffsiteText ?? "",
+                                allowances = allowanceMap[s.Id]
                             })
                             .ToList();
                     }).ToList()
