@@ -573,6 +573,8 @@ namespace CityWatch.Data
         public DbSet<RosterGroup> RosterGroups { get; set; }
         public DbSet<RosterGroupSite> RosterGroupSites { get; set; }
         public DbSet<RosterSchedule> RosterSchedules { get; set; }
+        // P9 Issue 33 (steps 4-5): allowances picked per shift (DbScript 390)
+        public DbSet<RosterScheduleAllowance> RosterScheduleAllowances { get; set; }
         public DbSet<PayRate> PayRates { get; set; }
 
         //p7-PayRateOverwriteFix (12 Oct 2026, PR #1845) - REVERT: delete this DbSet (and Models/PayRatesHist.cs).

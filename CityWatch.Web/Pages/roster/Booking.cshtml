@@ -732,6 +732,10 @@
                         </div>
                     </div>
 
+                    @* P9 Issue 33 (steps 4-5): allowance list + picker, drawn by wwwroot/js/shiftallowances.js.
+                       Inside the body (not under the footer) so saved allowances are on screen when editing. *@
+                    <div id="modalAllowancesPanel" class="border rounded px-2 py-2 bg-light" style="display: none;"></div>
+
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-link text-dark font-weight-bold p-0 mr-auto" id="btnAllowances" style="text-decoration: none;">
@@ -1463,6 +1467,7 @@
 @section Scripts {
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/5.0.11/signalr.min.js"></script>
     <script src="~/js/pcarroutes.js" asp-append-version="true"></script>
+    <script src="~/js/shiftallowances.js" asp-append-version="true"></script>
     <script>
         /* ── Booking page dark-mode: dynamic style injection ──
            CSS cascade order: dynamically-injected <style> tags are LAST,
@@ -2334,10 +2339,12 @@
                                             '<div style="font-weight: 800; color: #0056b3; font-size: 11px; margin-top: 1px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">' + s.guardProvider + (s.callsignName ? ' (' + s.callsignName + ')' : '') + '</div>' : 
                                             ''
                                         ) +
-                                        (projectFinancialMode ? 
-                                            '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + shiftValue.toFixed(2) + '</div>' : 
+                                        (projectFinancialMode ?
+                                            '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + shiftValue.toFixed(2) + '</div>' :
                                             ''
                                         ) +
+                                        // P9 Issue 33: allowances shown separately from the shift pay, only with $ on
+                                        (projectFinancialMode ? ShiftAllowances.cardHtml(s.allowances, projectFinancialRateType) : '') +
                                         (!projectSupplierMode && s.callsignName ? '<div class="mt-1" style="font-weight:bold;">' + s.callsignName + '</div>' : '') +
                                         (!isDayLocked ? '<span class="btn-delete-shift" onclick="deleteShift(' + s.id + ', event)"><i class="fa fa-times"></i></span>' : '') +
                                         (!isDayLocked ? '<span class="btn-edit-shift" onclick="editShift(' + s.id + ', event)"><i class="fa fa-pencil"></i></span>' : '') +
@@ -2449,6 +2456,16 @@
                 }
             });
 
+            // P9 Issue 33 (steps 4-5): Allowances picker in Add/Edit Shift (wwwroot/js/shiftallowances.js).
+            // $ figures hidden for the roles that can't see the pay rate either.
+            var bookingAllowances = ShiftAllowances.create({
+                button: '#btnAllowances',
+                panel: '#modalAllowancesPanel',
+                startInput: '#modalShiftStart',
+                endInput: '#modalShiftEnd',
+                showValues: function () { return '@Model.RosterAccessRole' !== 'Base' && '@Model.RosterAccessRole' !== 'ROEditor'; }
+            });
+
             // Add Guard Button
             $('#roster_grid').on('click', '.btn-add-guard', function () {
                 var siteId = $(this).data('site');
@@ -2475,6 +2492,7 @@
                 $('#modalReliefProviderId').val(null).trigger('change');
                 $('.relief-reason-chk').prop('checked', false);
                 $('#modalReliefReason').val('');
+                bookingAllowances.reset(); // P9 Issue 33
                 // Auto-select Payment Profile if assigned to site
                 $.ajax({
                     url: '/roster/Booking?handler=SiteDefaultAssignment',
@@ -2683,6 +2701,8 @@
                     $('#modalPayRate').val('');
                 }
 
+                bookingAllowances.loadForShift(id); // P9 Issue 33
+
                 $('#addShiftModal').modal('show');
             };
 
@@ -2803,7 +2823,7 @@
                         url: '/roster/Booking?handler=AddShift',
                         type: 'POST',
                         headers: getHeaders(),
-                        data: {
+                        data: $.extend({
                             groupId: currentGroupId,
                             siteId: siteId,
                             start: startDateTime1,
@@ -2820,14 +2840,14 @@
                             shiftType: shiftType,
                             status: shiftStatus,
                             ignoreUnavailability: ignoreUnavailFlag
-                        },
+                        }, bookingAllowances.postData()),
                         success: function (res1) {
                             if (res1.success) {
                                 $.ajax({
                                     url: '/roster/Booking?handler=AddShift',
                                     type: 'POST',
                                     headers: getHeaders(),
-                                    data: {
+                                    data: $.extend({
                                         groupId: currentGroupId,
                                         siteId: siteId,
                                         start: startDateTime2,
@@ -2846,7 +2866,7 @@
                                         status: shiftStatus,
                                         adhocOffsiteText: adhocOffsiteText,
                                         ignoreUnavailability: ignoreUnavailFlag
-                                    },
+                                    }, bookingAllowances.postData()),
                                     success: function (res2) {
                                         if (res2.success) {
                                             $('#addShiftModal').modal('hide');
@@ -2877,7 +2897,7 @@
                         url: '/roster/Booking?handler=AddShift',
                         type: 'POST',
                         headers: getHeaders(),
-                        data: {
+                        data: $.extend({
                             groupId: currentGroupId,
                             siteId: siteId,
                             start: start2,
@@ -2896,7 +2916,7 @@
                             status: shiftStatus,
                             adhocOffsiteText: adhocOffsiteText,
                             ignoreUnavailability: ignoreUnavailFlag
-                        },
+                        }, bookingAllowances.postData()),
                         success: function (res) {
                             if (res.success) {
                                 $('#addShiftModal').modal('hide');
@@ -2934,7 +2954,7 @@
                     url: '/roster/Booking?handler=AddShift',
                     type: 'POST',
                     headers: getHeaders(),
-                    data: {
+                    data: $.extend({
                         groupId: currentGroupId,
                         siteId: siteId,
                         start: startDateTime,
@@ -2953,7 +2973,7 @@
                         status: shiftStatus,
                         adhocOffsiteText: adhocOffsiteText,
                         ignoreUnavailability: ignoreUnavail
-                    },
+                    }, bookingAllowances.postData()),
                     success: function (res) {
                         if (res.success) {
                             $('#addShiftModal').modal('hide');
@@ -3664,10 +3684,12 @@
                                                 '<div style="font-weight: 800; color: #0056b3; font-size: 11px; margin-top: 1px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">' + s.guardProvider + (s.callsignName ? ' (' + s.callsignName + ')' : '') + '</div>' : 
                                                 ''
                                             ) +
-                                            (groupFinancialMode ? 
-                                                '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + shiftValue.toFixed(2) + '</div>' : 
+                                            (groupFinancialMode ?
+                                                '<div style="font-weight: 800; color: #ff3d00; font-size: 13px; margin-top: 2px; text-shadow: 0 0 1px rgba(0,0,0,0.1);">$ ' + shiftValue.toFixed(2) + '</div>' :
                                                 ''
                                             ) +
+                                            // P9 Issue 33: allowances shown separately from the shift pay, only with $ on
+                                            (groupFinancialMode ? ShiftAllowances.cardHtml(s.allowances, groupFinancialRateType) : '') +
                                             (!groupSupplierMode && s.callsignName ? '<div class="mt-1" style="font-weight:bold;">' + s.callsignName + '</div>' : '') +
                                             (!isDayLocked ? '<span class="btn-delete-shift" onclick="deleteShift(' + s.id + ', event)"><i class="fa fa-times"></i></span>' : '') +
                                             (!isDayLocked ? '<span class="btn-edit-shift" onclick="editShift(' + s.id + ', event)"><i class="fa fa-pencil"></i></span>' : '') +

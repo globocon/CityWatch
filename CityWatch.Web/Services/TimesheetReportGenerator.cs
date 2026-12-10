@@ -376,6 +376,9 @@ namespace CityWatch.Web.Services
 
                 doc.Add(masterTable);
 
+                // P9 Issue 33: Remuneration Summary (booking pay + allowances)
+                doc.Add(CreateRemunerationSummary(guradid, Name, rosterDetails, totalBookingPay, startdateTime, weekName));
+
                 if (doc.GetRenderer() is HelperDocumentRenderer helperRenderer)
                 {
                     float currentY = helperRenderer.GetCurrentY();
@@ -471,6 +474,9 @@ namespace CityWatch.Web.Services
 
             // Add Master Table to Document
             doc.Add(masterTable);
+
+            // P9 Issue 33: Remuneration Summary (booking pay + allowances)
+            doc.Add(CreateRemunerationSummary(guradid, Name, rosterDetails, totalBookingPay, startdateTime, TimesheetDetails?.weekName));
             
             bool hasContentOnCurrentPage = true; // Assumed true as we added content
             
@@ -567,6 +573,9 @@ namespace CityWatch.Web.Services
             masterTable.AddCell(actualCell);
 
             doc.Add(masterTable);
+
+            // P9 Issue 33: Remuneration Summary (booking pay + allowances)
+            doc.Add(CreateRemunerationSummary(guradid, Name, rosterDetails, totalBookingPay, startdateTime, TimesheetDetails?.weekName));
 
             bool hasContentOnCurrentPage = true;
             if (hasContentOnCurrentPage)
@@ -1078,6 +1087,67 @@ namespace CityWatch.Web.Services
             }
 
             return (weeklyTables, totalHoursAll, totalPayAll);
+        }
+
+        // ------------------------------------------------------------------------------------------
+        // P9 Issue 33 (steps 4-5) - Remuneration Summary under BOOKING / ACTUAL:
+        //     <guard> | $ (booking pay) | <one column per allowance on the guard's shifts> | Paid? | Notes
+        // Allowances are paid ON TOP of the booking pay, so they get their own columns and the $ figure
+        // is the BOOKING total unchanged. Amounts come from RosterAllowanceHelper (Per hr = rate x hours,
+        // Per day once a day, Per week once a week, ...). Paid? / Notes are left blank to fill in by hand.
+        // ------------------------------------------------------------------------------------------
+        private Div CreateRemunerationSummary(int guardId, string guardName, List<RosterSchedule> rosterDetails,
+            decimal bookingPay, DateTime startDate, string weekName)
+        {
+            var firstDayOfWeek = Enum.TryParse<DayOfWeek>(weekName, true, out var parsedDay) ? parsedDay : DayOfWeek.Monday;
+            var weekStart = startDate.Date.AddDays(-((7 + (startDate.DayOfWeek - firstDayOfWeek)) % 7));
+
+            // Only shifts this guard actually works (not ones handed to a relief guard).
+            var workedShifts = (rosterDetails ?? new List<RosterSchedule>())
+                .Where(r => !r.ReliefGuardId.HasValue || r.ReliefGuardId == guardId)
+                .ToList();
+            var allowanceColumns = _clientDataProvider.GetRosterShiftAllowances(workedShifts, weekStart)
+                .Values.SelectMany(v => v)
+                .GroupBy(l => l.AllowanceId)
+                .Select(g => new { Name = g.First().Description, Amount = g.Sum(l => l.Amount) })
+                .OrderBy(c => c.Name)
+                .ToList();
+
+            var widths = new List<float> { 3.0f, 1.5f };
+            widths.AddRange(allowanceColumns.Select(_ => 1.5f));
+            widths.Add(1.0f);
+            widths.Add(5.0f);
+            var table = new Table(UnitValue.CreatePercentArray(widths.ToArray())).UseAllAvailableWidth();
+
+            Cell Header(string text) => GetUnifiedHeaderCell(text)
+                .SetBold()
+                .SetFontColor(GetColorFromHex(CELL_FONT_RED))
+                .SetTextAlignment(TextAlignment.CENTER);
+
+            table.AddHeaderCell(GetUnifiedHeaderCell(""));
+            table.AddHeaderCell(Header("$"));
+            foreach (var column in allowanceColumns) table.AddHeaderCell(Header(column.Name));
+            table.AddHeaderCell(Header("Paid?"));
+            table.AddHeaderCell(Header("Notes"));
+
+            table.AddCell(GetUnifiedValueCell(guardName));
+            table.AddCell(GetUnifiedValueCell("$" + bookingPay.ToString("N2")).SetTextAlignment(TextAlignment.RIGHT));
+            foreach (var column in allowanceColumns)
+            {
+                table.AddCell(GetUnifiedValueCell("$" + column.Amount.ToString("N2")).SetTextAlignment(TextAlignment.RIGHT));
+            }
+
+            // Empty tick box for "Paid?"
+            var tickBox = new Div().SetWidth(8).SetHeight(8)
+                .SetBorder(new SolidBorder(ColorConstants.BLACK, 0.75f))
+                .SetHorizontalAlignment(HorizontalAlignment.CENTER);
+            table.AddCell(new Cell().Add(tickBox).SetHeight(ROW_HEIGHT).SetVerticalAlignment(VerticalAlignment.MIDDLE).SetPadding(1f));
+            table.AddCell(GetUnifiedValueCell(""));
+
+            var section = new Div().SetKeepTogether(true).SetMarginTop(8);
+            section.Add(new Paragraph("Remuneration Summary").SetFont(PdfHelper.GetPdfFont()).SetBold().SetFontSize(CELL_FONT_SIZE * 1.5f).SetMarginBottom(2));
+            section.Add(table);
+            return section;
         }
 
         private static Table GetCommentTable()
