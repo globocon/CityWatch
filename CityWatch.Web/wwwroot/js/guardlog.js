@@ -1314,6 +1314,8 @@ $(function () {
             var googleMap = record.gpsCoordinates ? '<a href="https://www.google.com/maps?q=' + record.gpsCoordinates + '" target="_blank" data-toggle="tooltip" title=""><i class="fa fa-map-marker" aria-hidden="true"></i></a>' : '';
             return value + '<a href="#" class="ml-2"><i class="fa fa-vcard-o text-info" data-toggle="modal" data-target="#guardInfoModal" data-id="' + record.guardId + '"></i></a>' + googleMap;
         }
+        // Fusion row added from the logbook for an IR saved without a guard (GuardLogDataProvider.FusionUnknownGuardName).
+        else if (value === 'Un known') return value;
         else return 'Admin'
         /*else return value;*/
     }

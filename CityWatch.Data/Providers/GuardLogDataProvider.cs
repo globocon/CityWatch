@@ -43,6 +43,7 @@ namespace CityWatch.Data.Providers
     public interface IGuardLogDataProvider
     {
         List<GuardLog> GetGuardLogs(int logBookId, DateTime logDate);
+        List<GuardLog> GetGuardLogsOfLogBook(int logBookId);
         List<GuardLog> GetGuardLogs(int clientSiteId, DateTime logFromDate, DateTime logToDate, bool excludeSystemLogs);
         GuardLog GetLatestGuardLog(int clientSiteId, int guardId);
         void SaveGuardLog(GuardLog guardLog);
@@ -507,6 +508,23 @@ namespace CityWatch.Data.Providers
 
 
 
+        }
+
+        /* Every entry of one logbook: the logbook is the site's business day (ClientSiteLogBook.Date),
+           which is how the AuditSiteLog Guard Logs tab selects entries. GetGuardLogs(logBookId, logDate)
+           above also filters on EventDateTime, which is server (Sydney) time, so for a site behind the
+           server it drops the end of the day - for Perth everything after about 21:00 local, including
+           IRs raised then. That method is left as it is because the mobile app, KPI import and IR API
+           rely on it; the guard log PDF uses this one. Same includes and order. */
+        public List<GuardLog> GetGuardLogsOfLogBook(int logBookId)
+        {
+            return _context.GuardLogs
+                .Where(z => z.ClientSiteLogBookId == logBookId)
+                .Include(z => z.ClientSiteLogBook)
+                .Include(z => z.GuardLogin.Guard)
+                .OrderBy(z => z.Id)
+                .ThenBy(z => z.EventDateTime)
+                .ToList();
         }
 
 
@@ -7372,11 +7390,134 @@ WHERE f.ClientSiteId = @clientSiteId
 
             //notificationCreatedTime
 
+            data.AddRange(GetLogbookIrsMissingFromFusion(new[] { clientSiteId }, logFromDate, logToDate));
+
             var returnData = data.OrderBy(z => z.EventDateTime)
             .ToList();
 
             // One scan can be stored more than once (same guard, tag, minute); show it once.
             return DuplicateRecordFilter.RemoveDuplicateFusionLogs(returnData);
+        }
+
+        public const string FusionUnknownGuardName = "Un known";
+
+        /* Fusion reads only ClientSiteRadioChecksActivityStatus_History. The Insert_IncidentReports
+           trigger skips an IR with no GuardId (web IRs raised by a site login without a guard), so
+           such an IR never reaches Fusion even though its entry is in the site's logbook. This builds
+           a Fusion row from that logbook entry, guard shown as "Un known".
+
+           Only IRs missing from Fusion are added: an IR that has any history row (looked up by IRId,
+           so whatever date the trigger stamped on it) is skipped, so nothing is shown twice. The
+           entry is matched to its IR by file name (the logbook note is the IR file name without
+           ".pdf") and added only to the IR's own site - the copy a position logbook entry puts in
+           another site's logbook is left out, as the trigger would have. Rows are not saved; they
+           exist only in the report. Ids are negative so they never clash with a history row id. */
+        private List<ClientSiteRadioChecksActivityStatus_History> GetLogbookIrsMissingFromFusion(int[] clientSiteIds, DateTime logFromDate, DateTime logToDate)
+        {
+            var result = new List<ClientSiteRadioChecksActivityStatus_History>();
+            if (clientSiteIds == null || clientSiteIds.Length == 0)
+                return result;
+
+            var fromDate = logFromDate.Date;
+            var toDate = logToDate.Date;
+
+            var irLogs = _context.GuardLogs
+                .AsNoTracking()
+                .Where(z => z.IsIRReportTypeEntry &&
+                            clientSiteIds.Contains(z.ClientSiteLogBook.ClientSiteId) &&
+                            z.ClientSiteLogBook.Date >= fromDate &&
+                            z.ClientSiteLogBook.Date <= toDate &&
+                            z.Notes != null && z.Notes != "")
+                .Select(z => new
+                {
+                    z.Id,
+                    z.ClientSiteLogBook.ClientSiteId,
+                    z.Notes,
+                    z.EventDateTime,
+                    z.EventDateTimeLocal,
+                    z.EventDateTimeLocalWithOffset,
+                    z.EventDateTimeZone,
+                    z.EventDateTimeZoneShort,
+                    z.EventDateTimeUtcOffsetMinute,
+                    z.IrEntryType,
+                    z.GpsCoordinates
+                })
+                .ToList();
+
+            if (irLogs.Count == 0)
+                return result;
+
+            static string IrFileName(string notes)
+            {
+                var name = notes.Trim();
+                return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? name : name + ".pdf";
+            }
+
+            var fileNames = irLogs.Select(x => IrFileName(x.Notes)).Distinct().ToList();
+            var irByFileName = _context.IncidentReports
+                .AsNoTracking()
+                .Where(x => fileNames.Contains(x.FileName))
+                .Select(x => new { x.Id, x.FileName, x.ClientSiteId })
+                .ToList()
+                .GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First(), StringComparer.OrdinalIgnoreCase);
+
+            var irIds = irByFileName.Values.Select(x => x.Id).ToList();
+            var irIdsInFusion = irIds.Count == 0
+                ? new HashSet<int>()
+                : _context.ClientSiteRadioChecksActivityStatus_History
+                    .AsNoTracking()
+                    .Where(h => h.IRId.HasValue && irIds.Contains(h.IRId.Value))
+                    .Select(h => h.IRId.Value)
+                    .Distinct()
+                    .ToHashSet();
+
+            var siteNames = _context.ClientSites
+                .AsNoTracking()
+                .Where(x => clientSiteIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+                .ToDictionary(x => x.Id, x => x.Name);
+
+            foreach (var log in irLogs)
+            {
+                // No IR record for this entry: nothing to link to, and it cannot be confirmed missing.
+                if (!irByFileName.TryGetValue(IrFileName(log.Notes), out var ir))
+                    continue;
+
+                // Already in Fusion, or the copy of an IR that belongs to another site.
+                if (irIdsInFusion.Contains(ir.Id) || ir.ClientSiteId != log.ClientSiteId)
+                    continue;
+
+                // Same date/time handling as the LB rows: the logbook's site-local time.
+                var eventTime = log.EventDateTimeLocal ?? log.EventDateTime;
+
+                result.Add(new ClientSiteRadioChecksActivityStatus_History
+                {
+                    Id = -log.Id,
+                    ClientSiteId = log.ClientSiteId,
+                    SiteName = siteNames.TryGetValue(log.ClientSiteId, out var siteName) ? siteName : null,
+                    GuardId = null,
+                    GuardName = FusionUnknownGuardName,
+                    ActivityType = "IR",
+                    ActivityDescription = "Created",
+                    IRId = ir.Id,
+                    LBId = log.Id,
+                    Notes = log.Notes,
+                    IRNotes = ir.FileName,
+                    LastIRCreatedTime = log.EventDateTime,
+                    EventDateTime = eventTime,
+                    EventDateTimeLocal = log.EventDateTimeLocal,
+                    EventDateTimeLocalWithOffset = log.EventDateTimeLocalWithOffset,
+                    EventDateTimeZone = log.EventDateTimeZone,
+                    EventDateTimeZoneShort = log.EventDateTimeZoneShort,
+                    EventDateTimeUtcOffsetMinute = log.EventDateTimeUtcOffsetMinute,
+                    IrEntryType = log.IrEntryType ?? IrEntryType.Notification,
+                    IsIRReportTypeEntry = true,
+                    gpsCoordinates = log.GpsCoordinates ?? string.Empty
+                });
+            }
+
+            return result;
         }
 
 
@@ -7582,6 +7723,9 @@ WHERE f.ClientSiteId = @clientSiteId
                     item.EventDateTimeLocal = item.LastSWCreatedTime ?? item.EventDateTime;
                 }
             }
+
+            // Logbook IRs the trigger never copied to Fusion (no GuardId), guard "Un known".
+            data.AddRange(GetLogbookIrsMissingFromFusion(clientSiteIds, logFromDate, logToDate));
 
             // Combine LB and SW logs
             var combinedData = data.OrderBy(z => z.EventDateTime).ToList();

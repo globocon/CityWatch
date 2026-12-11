@@ -117,7 +117,8 @@ namespace CityWatch.Web.Services
 
             var version = "v" + Assembly.GetExecutingAssembly().GetName().Version.ToString();
             var reportPdf = GetReportPdfFilePath(clientsiteLogBook, version, pcarFilter);
-            var _guardLogs = PcarEntryFilterHelper.Apply(_guardLogDataProvider.GetGuardLogs(clientSiteLogBookId, clientsiteLogBook.Date)
+            // The whole logbook (the site's business day), not a server-time day: see GetGuardLogsOfLogBook.
+            var _guardLogs = PcarEntryFilterHelper.Apply(_guardLogDataProvider.GetGuardLogsOfLogBook(clientSiteLogBookId)
      .Where(x =>
          (string.IsNullOrEmpty(keywordDownSelect) ||
           (!string.IsNullOrEmpty(x.Notes) && x.Notes.Contains(keywordDownSelect)))
