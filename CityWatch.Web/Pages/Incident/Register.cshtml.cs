@@ -57,6 +57,23 @@ namespace CityWatch.Web.Pages.Incident
         private readonly AiAssistanceSettings _aiSettings;
         [BindProperty]
         public IncidentRequest Report { get; set; }
+
+        /* The guard who is raising this IR, carried in a hidden field on the form for non-admin
+           users. It used to come only from Session["GuardId"] at submit time, which is empty when
+           the IR is opened from the LB / KV menu (that link skips the licence prompt) and is lost
+           if the session expires while a long IR is being written - the IR was then saved with
+           GuardId NULL, the Insert_IncidentReports trigger skipped it, and it never reached
+           ClientSiteRadioChecksActivityStatus(_History) or the Fusion report.
+           Kept off IncidentRequest on purpose: that model is also the mobile app's API body. */
+        [BindProperty]
+        public int? IrGuardId { get; set; }
+
+        /* True when a non-admin user reached the form without an identified guard: the page then
+           opens the "Guard Access permission for Incident Report (IR)" prompt on load. */
+        public bool IsIrGuardPromptRequired { get; set; }
+
+        public bool IsNonAdminUser => !AuthUserHelper.IsAdminUserLoggedIn && !AuthUserHelper.IsAdminGlobal;
+
         public List<SelectListItem> ClientSites { get; set; }
         public List<SelectListItem> ClientSitesPosition { get; set; }
         public List<SelectListItem> FeedBackTemplates { get; set; }
@@ -388,6 +405,29 @@ namespace CityWatch.Web.Pages.Incident
             }
             // to get the guard details while the guard is logging into the system-end
 
+            /* Non-admin users: identify the guard raising this IR and keep it in the hidden
+               IrGuardId field. Admins keep the old behaviour (session only, no prompt). */
+            if (IsNonAdminUser)
+            {
+                var irGuard = ResolveIrGuardOnGet(out var fromLogbookLogin);
+                IrGuardId = irGuard?.Id;
+                IsIrGuardPromptRequired = irGuard == null;
+
+                /* Opened from the LB / KV page: the guard is the one logged into that logbook, so
+                   fill in their officer details as the licence prompt route already does. Only the
+                   officer fields are set, so a re-used IR keeps the rest of its content. */
+                if (irGuard != null && fromLogbookLogin)
+                {
+                    Report ??= new IncidentRequest();
+                    Report.Officer ??= new Officer();
+                    Report.Officer.Phone = irGuard.Mobile;
+                    Report.Officer.LicenseNumber = irGuard.SecurityNo;
+                    Report.Officer.Email = irGuard.Email;
+                    Report.Officer.Gender = irGuard.Gender;
+                    Report.Officer.LicenseState = irGuard.State;
+                }
+            }
+
             /* Remove the plate loaded((temp) ) for a user start */
             int LogId = AuthUserHelper.LoggedInUserId.GetValueOrDefault();
             var Count = _clientDataProvider.GetIncidentReportsPlatesCountWithOutPlateId(AuthUserHelper.LoggedInUserId.GetValueOrDefault());
@@ -526,9 +566,111 @@ namespace CityWatch.Web.Pages.Incident
                 });
             }
 
+            if (!ResolveIrGuardOnSubmit())
+            {
+                return new JsonResult(new
+                {
+                    success = false,
+                    guardRequired = true,
+                    errors = new[]
+                    {
+                        new
+                        {
+                            PropertyName = nameof(IrGuardId),
+                            ErrorList = new[] { "The guard raising this IR could not be identified. Please enter your Security License No in the Guard Access permission prompt." }
+                        }
+                    }
+                });
+            }
+
             ProcessIrSubmit();
 
             return new JsonResult(new { success = true });
+        }
+
+        /// <summary>
+        /// The guard for a new IR form (non-admin users).
+        /// Opened from the Daily Log / Key Vehicle Log page: the menu link there skips the licence
+        /// prompt, so the guard is the one logged into that logbook (Session["GuardLoginId"]).
+        /// Otherwise: the guard validated by the "Guard Access permission for Incident Report (IR)"
+        /// prompt (Session["GuardId"]). Null when neither applies - the page then prompts.
+        /// </summary>
+        private Data.Models.Guard ResolveIrGuardOnGet(out bool fromLogbookLogin)
+        {
+            fromLogbookLogin = false;
+
+            if (IsOpenedFromLogbookPage())
+            {
+                var guardLoginId = HttpContext.Session.GetInt32("GuardLoginId");
+                if (guardLoginId.HasValue)
+                {
+                    var logbookGuard = GetActiveGuard(_guardLogDataProvider.GetGuardLogins(guardLoginId.Value)
+                        .Select(x => (int?)x.GuardId)
+                        .FirstOrDefault());
+                    if (logbookGuard != null)
+                    {
+                        fromLogbookLogin = true;
+                        return logbookGuard;
+                    }
+                }
+            }
+
+            return GetPromptValidatedGuard();
+        }
+
+        /* hr.cs OnPostGuardDetailsForRCLogin stores Session["GuardId"] before it checks the guard
+           is active and allowed to raise IRs, so a refused prompt still leaves an id behind. Only
+           a guard who would have passed that prompt is accepted here. */
+        private Data.Models.Guard GetPromptValidatedGuard()
+        {
+            var guard = GetActiveGuard(GetSessionGuardId());
+            return guard != null && guard.IsLB_KV_IR ? guard : null;
+        }
+
+        private bool IsOpenedFromLogbookPage()
+        {
+            var referer = Request.Headers["Referer"].ToString();
+            if (string.IsNullOrEmpty(referer) || !Uri.TryCreate(referer, UriKind.Absolute, out var refererUri))
+                return false;
+
+            var path = refererUri.AbsolutePath;
+            return path.StartsWith("/Guard/DailyLog", StringComparison.OrdinalIgnoreCase) ||
+                   path.StartsWith("/Guard/KeyVehicleLog", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private int? GetSessionGuardId()
+        {
+            return int.TryParse(HttpContext.Session.GetString("GuardId"), out var guardId) && guardId > 0
+                ? guardId
+                : null;
+        }
+
+        private Data.Models.Guard GetActiveGuard(int? guardId)
+        {
+            if (!guardId.HasValue || guardId.Value <= 0)
+                return null;
+
+            var guard = _clientDataProvider.GetGuradName(guardId.Value);
+            return guard != null && guard.IsActive ? guard : null;
+        }
+
+        /// <summary>
+        /// Settles IrGuardId before the IR is saved. Non-admin users must have an identified,
+        /// active guard: the hidden field first (it survives a session that expired while the IR
+        /// was being written), then the session. Admin users keep the old behaviour - the session
+        /// guard if there is one, otherwise none - and are never refused.
+        /// </summary>
+        private bool ResolveIrGuardOnSubmit()
+        {
+            if (!IsNonAdminUser)
+            {
+                IrGuardId = GetSessionGuardId();
+                return true;
+            }
+
+            var guard = GetActiveGuard(IrGuardId) ?? GetPromptValidatedGuard();
+            IrGuardId = guard?.Id;
+            return guard != null;
         }
 
         /// <summary>
@@ -1498,9 +1640,12 @@ namespace CityWatch.Web.Pages.Incident
                 ClientSitePositionId= clientSitePosition?.ClientsiteId//To get the Client Site Position 
 
             };
-            if (HttpContext.Session.GetString("GuardId") != null)
+            /* Settled by ResolveIrGuardOnSubmit: the hidden field for non-admin users, the session
+               for admins. A non-zero GuardId is what lets the Insert_IncidentReports trigger add
+               the IR to ClientSiteRadioChecksActivityStatus (and so to its _History / Fusion). */
+            if (IrGuardId.HasValue && IrGuardId.Value > 0)
             {
-                report.GuardId = Convert.ToInt32(HttpContext.Session.GetString("GuardId"));
+                report.GuardId = IrGuardId.Value;
             }
 
             if (!reportGenerated)
@@ -1567,7 +1712,11 @@ namespace CityWatch.Web.Pages.Incident
                     if (report.ClientSiteId.HasValue)
                         CreateGuardLogEntry(report);
                     CreateControlRoomLogEntry(report);//To Save in the control room
-                    if (report.ClientSitePositionId.HasValue)
+                    /* Some positions are linked to client site 0 (no nominated logbook). HasValue alone
+                       let those through: saving a logbook for site 0 broke the ClientSites foreign key,
+                       and the failed ClientSiteLogBook stayed tracked on the DbContext, so the next
+                       SaveChanges (the "IR Generated" site event log) failed with it. */
+                    if (report.ClientSitePositionId.HasValue && report.ClientSitePositionId.Value > 0)
                     {
                         CreatePositionGuardLogEntry(report);
                     }
@@ -1588,9 +1737,9 @@ namespace CityWatch.Web.Pages.Incident
                         /* Save log for duress button enable Start 02032024 dileep*/
                         var guradDetailsName = "Admin";
                         var guardId=0;
-                        if (HttpContext.Session.GetString("GuardId") != null)
+                        if (report.GuardId.HasValue && report.GuardId.Value > 0)
                         {
-                            var GuradDetails = _clientDataProvider.GetGuradName(int.Parse(HttpContext.Session.GetString("GuardId")));
+                            var GuradDetails = _clientDataProvider.GetGuradName(report.GuardId.Value);
                             guradDetailsName = GuradDetails.Name;
                             guardId= GuradDetails.Id;
                         }
@@ -1624,9 +1773,9 @@ namespace CityWatch.Web.Pages.Incident
                         /* Save log for duress button enable Start 02032024 dileep*/
                         var guradDetailsName = "Admin";
                         var guardId = 0;
-                        if (HttpContext.Session.GetString("GuardId") != null)
+                        if (report.GuardId.HasValue && report.GuardId.Value > 0)
                         {
-                            var GuradDetails = _clientDataProvider.GetGuradName(int.Parse(HttpContext.Session.GetString("GuardId")));
+                            var GuradDetails = _clientDataProvider.GetGuradName(report.GuardId.Value);
                             guradDetailsName = GuradDetails.Name;
                             guardId = GuradDetails.Id;
                         }
