@@ -79,6 +79,12 @@
     </div>
 </div>
 <form method="post" enctype="multipart/form-data" id="cwsir-form">
+    @* The guard raising this IR (non-admin users): from the LB / KV logbook login or the
+       "Guard Access permission for Incident Report (IR)" prompt. See RegisterModel.IrGuardId. *@
+    @if (Model.IsNonAdminUser)
+    {
+        <input type="hidden" asp-for="IrGuardId" />
+    }
     <!-- Event Type -->
     <div class="row">
         <div class="col-md-8">
@@ -805,6 +811,19 @@
 @* ####### Refer site.js for further js scripts ###### *@
 <script>
 
+    /* No identified guard for a non-admin user: ask for the Security License No before the IR is
+       written. The prompt lives in _Layout (#modelGuardLoginConIR, handled in guardlog.js). */
+    function showIrGuardPrompt(fromSubmit) {
+        window.irGuardPromptFromSubmit = fromSubmit === true;
+        $('#txt_securityLicenseNoIR').val('');
+        $('#modelGuardLoginConIR').modal({ backdrop: 'static', keyboard: false });
+        $('#modelGuardLoginConIR').modal('show');
+    }
+    @if (Model.IsNonAdminUser && Model.IsIrGuardPromptRequired)
+    {
+        <text>window.addEventListener('load', function () { showIrGuardPrompt(false); });</text>
+    }
+
     window.addEventListener('load', onWindowLoad);
     document.getElementById("Report_Officer_Position").addEventListener('change', onReportOfficerPositionChange);
     document.getElementById("Report_Officer_Phone").addEventListener('blur', onPhoneNoBlur);
@@ -1258,6 +1277,10 @@
                 document.getElementById('loader').style.display = 'none';
                 if (result.success) {
                     window.location.replace('/Incident/Notify');
+                } else if (result.guardRequired) {
+                    // Keep what was typed: the prompt fills the hidden IrGuardId in place and the
+                    // operator presses Submit again.
+                    showIrGuardPrompt(true);
                 } else {
                     result.errors.forEach(function (item) {
                         const span = document.querySelector("span[data-valmsg-for='" + item.propertyName + "']");

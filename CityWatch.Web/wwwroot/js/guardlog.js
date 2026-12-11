@@ -7338,6 +7338,20 @@ $(function () {
                     $('#modelGuardLoginConIR').modal('hide');
 
                     clearGuardValidationSummary('GuardLoginValidationSummaryIR');
+
+                    /* Raised by a Submit on the IR form (no guard identified): set the guard in
+                       the form's hidden IrGuardId and stay, so the typed IR is not lost. */
+                    const irGuardIdField = document.getElementById('IrGuardId');
+                    if (window.irGuardPromptFromSubmit && irGuardIdField && result.guId) {
+                        window.irGuardPromptFromSubmit = false;
+                        irGuardIdField.value = result.guId;
+                        const licenceField = document.getElementById('Report_Officer_LicenseNumber');
+                        if (licenceField && !licenceField.value.trim())
+                            licenceField.value = securityLicenseNo;
+                        new MessageModal({ message: 'Guard confirmed. Please press Submit again to send the IR.' }).showWarning();
+                        return;
+                    }
+
                     window.location.href = '/Incident/Register';
                 }
                 else {
