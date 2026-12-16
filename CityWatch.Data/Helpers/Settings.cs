@@ -40,6 +40,19 @@ namespace CityWatch.Data.Helpers
         /// recipient: while it is set, nothing reaches these addresses.
         /// </summary>
         public string WandStrikeAlertToAddress { get; set; }
+
+        /// <summary>
+        /// P1#377: who receives the daily "Sound files played" summary. One or more addresses,
+        /// comma or semicolon separated. Blank or absent, it goes to <see cref="ToAddress"/>.
+        /// <see cref="TestModeRedirectTo"/> overrides it, as it does every other recipient.
+        /// </summary>
+        public string FilePlayedSummaryToAddress { get; set; }
+
+        /// <summary>
+        /// P1#377: true also counts the app's videos (strobe lights, security sign) in the daily
+        /// summary. Off by default: the report is about sounds.
+        /// </summary>
+        public bool FilePlayedSummaryIncludeVideos { get; set; }
     }
 
     public class GoogleMapSettings
