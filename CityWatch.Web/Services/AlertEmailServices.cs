@@ -24,6 +24,7 @@ namespace CityWatch.Web.Services
         Task<bool> RemoveFromQueue(RosterSchedule shift);
         Task<bool> SendAggregatedShiftCancelledAlertMail(Guard guard, string licenseNo, string cancelledBy, string source, List<ShiftCancellationEmailQueue> cancellations);
         Task<bool> SendWandStrikeManipulationAlertMail(WandStrikeManipulationAlert alert);
+        Task<bool> SendFilePlayedSummaryMail(string subject, string mailBodyHtml);
     }
     public class AlertEmailServices : IAlertEmailServices
     {
@@ -407,6 +408,26 @@ namespace CityWatch.Web.Services
             var _toAddressList = GetToEmailAddressList(configured.ToArray());
 
             await SendEmail(mailBodyHtml, subject, _toAddressList, FromAddress);
+            return true;
+        }
+
+        /// <summary>
+        /// P1#377: sends the daily "Sound files played" summary to Email:FilePlayedSummaryToAddress,
+        /// or to the IR desk (Email:ToAddress) when that is blank. False when neither holds a usable
+        /// address; a mail server failure is thrown for the caller to report.
+        /// </summary>
+        public async Task<bool> SendFilePlayedSummaryMail(string subject, string mailBodyHtml)
+        {
+            var recipients = EmailRecipientHelper.ParseAddressList(_EmailOptions.FilePlayedSummaryToAddress);
+            if (recipients.Count == 0)
+                recipients = EmailRecipientHelper.ParseAddressList(EmailRecipientHelper.AddressOnly(_EmailOptions.ToAddress));
+
+            if (recipients.Count == 0)
+                return false;
+
+            var fromAddress = _EmailOptions.FromAddress.Split('|');
+            await SendEmail(mailBodyHtml, subject, GetToEmailAddressList(recipients.ToArray()),
+                new MailboxAddress(fromAddress[1], fromAddress[0]));
             return true;
         }
 

@@ -113,6 +113,8 @@ builder.Services.AddHttpClient<ILanguageToolService, LanguageToolService>((provi
 builder.Services.AddScoped<IMobileAppDataServices, MobileAppDataServices>();
 
 builder.Services.AddScoped<IAlertEmailServices, AlertEmailServices>();
+builder.Services.AddScoped<IFilePlayedDataProvider, FilePlayedDataProvider>();
+builder.Services.AddScoped<IFilePlayedSummaryService, FilePlayedSummaryService>();
 builder.Services.AddScoped<ISmartWandReportZipGenarator, SmartWandReportZipGenarator>();
 builder.Services.AddScoped<IWandStrikeReportDataService, WandStrikeReportDataService>();
 builder.Services.AddScoped<ITagHistoryReportGenerator, TagHistoryReportGenerator>();
