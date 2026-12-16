@@ -29,6 +29,7 @@ namespace CityWatch.Web.Helpers
         private const string Rule = "#DDDFE2";
         private const string Page = "#ECEDEF";
         private const string MeterOff = "#E4E5E8";
+        private const string Played = "#FDE9DF";
 
         // Between columns: every cell but the site's carries it on its left.
         private const string ColumnLine = "border-left:1px solid " + Rule + ";";
@@ -189,7 +190,7 @@ namespace CityWatch.Web.Helpers
             if (count == 0)
                 return $"<td width=\"{FileWidth}\" align=\"center\" style=\"{style}\">&nbsp;</td>";
 
-            return $"<td width=\"{FileWidth}\" align=\"center\" valign=\"middle\" style=\"{style}font-size:16px;font-weight:600;color:{Ink};\">{count}</td>";
+            return $"<td width=\"{FileWidth}\" align=\"center\" valign=\"middle\" bgcolor=\"{Played}\" style=\"{style}background-color:{Played};font-size:16px;font-weight:600;color:{Ink};\">{count}</td>";
         }
 
         /// <summary>
