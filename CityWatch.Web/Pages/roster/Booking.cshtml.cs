@@ -1026,6 +1026,106 @@ namespace CityWatch.Web.Pages.roster
             }
         }
 
+        //P9-Issue47-SundayPush-start
+        // ------------------------------------------------------------------------------------------
+        // P9 Issue 47 - "Push to tomorrow": move a SUNDAY shift to the next Monday (same times).
+        // Called from the Projects grid (right-click a Sunday card, or drag it off the right edge of
+        // the Sunday cell). Only the dates move: guard, relief, status, type, pay rate, callsign and
+        // allowances stay as they are. Same safety rules as editing a shift by hand:
+        //   - neither the Sunday's week nor the Monday's week may be locked (Invoiced/Paid/Cancelled)
+        //   - the guard working the shift must not already be rostered at the new time
+        //   - guard unavailability on the new day asks for confirmation (ignoreUnavailability)
+        // ------------------------------------------------------------------------------------------
+        public async Task<IActionResult> OnPostPushShiftToNextDay(int id, bool ignoreUnavailability = false)
+        {
+            var shift = await _context.RosterSchedules.FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted);
+            if (shift == null) return new JsonResult(new { success = false, message = "Shift not found." });
+
+            if (shift.ShiftStart.DayOfWeek != DayOfWeek.Sunday)
+                return new JsonResult(new { success = false, message = "Only a Sunday shift can be pushed to the next day." });
+
+            var newStart = shift.ShiftStart.AddDays(1);
+            var newEnd = shift.ShiftEnd.AddDays(1);
+
+            var lockMessage = await GetWeekStatusLockMessageAsync(shift.ClientSiteId, shift.ShiftStart)
+                              ?? await GetWeekStatusLockMessageAsync(shift.ClientSiteId, newStart);
+            if (lockMessage != null) return new JsonResult(new { success = false, message = lockMessage });
+
+            // Who is actually working it - same rule as OnPostAddShift / rollover: a relief guard works it
+            // instead of the rostered guard; a company-only relief (provider) frees the rostered guard.
+            int? workingGuardId = null;
+            if (shift.ReliefGuardId.HasValue) workingGuardId = shift.ReliefGuardId;
+            else if (shift.GuardId.HasValue && string.IsNullOrEmpty(shift.ReliefProviderName)) workingGuardId = shift.GuardId;
+
+            if (workingGuardId.HasValue)
+            {
+                var conflict = await FindConflictingShiftAsync(workingGuardId.Value, newStart, newEnd, shift.Id);
+                if (conflict != null)
+                {
+                    var guard = await _context.Guards.FindAsync(workingGuardId.Value);
+                    return new JsonResult(new { success = false, message = $"Conflict: Guard {guard?.Name} is already assigned to {conflict.ClientSite?.Name} on {conflict.ShiftStart:ddd dd MMM} from {conflict.ShiftStart:HH:mm} to {conflict.ShiftEnd:HH:mm}." });
+                }
+
+                var unavail = await _context.GuardUnavailabilities
+                    .Where(u => u.GuardId == workingGuardId && newStart.Date <= u.ToDate.Date && newEnd.Date >= u.FromDate.Date)
+                    .FirstOrDefaultAsync();
+                if (unavail != null && !ignoreUnavailability)
+                {
+                    var guard = await _context.Guards.FindAsync(workingGuardId.Value);
+                    return new JsonResult(new { success = false, isUnavailConflict = true, message = $"{guard?.Name} is marked unavailable during this period (reasons {unavail.Reason}, {unavail.FromDate:dd MMMM yyyy} – {unavail.ToDate:dd MMMM yyyy})." });
+                }
+            }
+
+            var oldStart = shift.ShiftStart;
+            shift.ShiftStart = newStart;
+            shift.ShiftEnd = newEnd;
+            await _context.SaveChangesAsync();
+
+            try
+            {
+                var userIdString = HttpContext.User.Claims.FirstOrDefault(c => c.Type == System.Security.Claims.ClaimTypes.Sid)?.Value;
+                int? parsedUserId = int.TryParse(userIdString, out int uid) ? uid : (int?)null;
+
+                _context.RosterScheduleAuditLogs.Add(new RosterScheduleAuditLog
+                {
+                    RosterScheduleId = shift.Id,
+                    ActionTime = DateTime.Now,
+                    UserId = parsedUserId,
+                    ActionSource = "Web",
+                    Action = "Edited",
+                    Details = $"Time changed: pushed from {oldStart:ddd dd MMM yyyy} to {newStart:ddd dd MMM yyyy} (Push to tomorrow).",
+                    IPAddress = HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    Platform = Request.Headers["User-Agent"].ToString(),
+                    OldStatus = (int)shift.Status,
+                    NewStatus = (int)shift.Status
+                });
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to create roster audit log for Push to tomorrow.");
+            }
+
+            // Real-time broadcast - same as editing a shift
+            try
+            {
+                var hub = (Microsoft.AspNetCore.SignalR.IHubContext<CityWatch.Common.Models.UpdateHub>)HttpContext.RequestServices.GetService(typeof(Microsoft.AspNetCore.SignalR.IHubContext<CityWatch.Common.Models.UpdateHub>));
+                if (hub != null && shift.GuardId.HasValue)
+                    await hub.Clients.All.SendAsync("RefreshRoster", shift.GuardId.Value.ToString());
+
+                var mobileHub = (Microsoft.AspNetCore.SignalR.IHubContext<CityWatch.Data.Services.MobileAppSignalRHub>)HttpContext.RequestServices.GetService(typeof(Microsoft.AspNetCore.SignalR.IHubContext<CityWatch.Data.Services.MobileAppSignalRHub>));
+                if (mobileHub != null)
+                    await mobileHub.Clients.All.SendAsync("RefreshRoster", new { siteId = shift.ClientSiteId });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to broadcast roster refresh after Push to tomorrow.");
+            }
+
+            return new JsonResult(new { success = true, id = shift.Id, newDate = newStart.ToString("ddd dd MMM yyyy") });
+        }
+        //P9-Issue47-SundayPush-end
+
         // ------------------------------------------------------------------------------------------
         // P9 Issue 33 (steps 4-5) - Allowances on a shift (Add/Edit Shift > Allowances).
         // ------------------------------------------------------------------------------------------
