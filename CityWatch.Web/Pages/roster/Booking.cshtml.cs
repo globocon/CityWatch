@@ -80,6 +80,29 @@ namespace CityWatch.Web.Pages.roster
         public int? RestrictedSiteId { get; set; }
         public List<PublicHolidayDayInfo> WeeklyHolidays { get; set; }
 
+        //P9-Issue22-ViewMode-start
+        // Projects tab view mode (Weekly / Fortnight / Monthly = 1 / 2 / 4 weeks). Screen + Rollover only;
+        // the PDF and the Groups tab always stay on one week (WeekRange / PreviousWeek / NextWeek).
+        public string ViewMode { get; set; }
+        public int ViewWeeks { get; set; }
+        public string ProjectRange { get; set; }
+        public DateTime ProjectPreviousStart { get; set; }
+        public DateTime ProjectNextStart { get; set; }
+
+        public static int WeeksForViewMode(string view)
+        {
+            switch ((view ?? "").Trim().ToLowerInvariant())
+            {
+                case "fortnight": return 2;
+                case "monthly": return 4;
+                default: return 1;
+            }
+        }
+
+        // Only 1, 2 or 4 weeks are valid for the handlers; anything else falls back to 1 (Weekly).
+        private static int NormaliseWeeks(int weeks) => weeks == 2 || weeks == 4 ? weeks : 1;
+        //P9-Issue22-ViewMode-end
+
         public class PublicHolidayDayInfo
         {
             public DateTime Date { get; set; }
@@ -88,7 +111,7 @@ namespace CityWatch.Web.Pages.roster
             public string Reasons { get; set; }
         }
 
-        public void OnGet(DateTime? startDate, int? groupId, int? binderId, string tab)
+        public void OnGet(DateTime? startDate, int? groupId, int? binderId, string tab, string view)
         {
             var today = DateTime.Today;
             var timesheet = _clientDataProvider.GetTimesheetDetails();
@@ -108,6 +131,14 @@ namespace CityWatch.Web.Pages.roster
             WeekRange = $"{StartDate:dd MMM yyyy} - {EndDate:dd MMM yyyy}";
             PreviousWeek = StartDate.AddDays(-7);
             NextWeek = StartDate.AddDays(7);
+
+            //P9-Issue22-ViewMode-start
+            ViewWeeks = WeeksForViewMode(view);
+            ViewMode = ViewWeeks == 2 ? "fortnight" : ViewWeeks == 4 ? "monthly" : "weekly";
+            ProjectRange = $"{StartDate:dd MMM yyyy} - {StartDate.AddDays(7 * ViewWeeks - 1):dd MMM yyyy}";
+            ProjectPreviousStart = StartDate.AddDays(-7 * ViewWeeks);
+            ProjectNextStart = StartDate.AddDays(7 * ViewWeeks);
+            //P9-Issue22-ViewMode-end
 
             // Month jump dropdown: lists all 12 months of the displayed year so the user can jump
             // straight to any month (no prev/next arrow stepping, which skipped months).
@@ -175,19 +206,24 @@ namespace CityWatch.Web.Pages.roster
             var firstDayOfCurrentMonth = new DateTime(today.Year, today.Month, 1);
             IsLocked = EndDate < firstDayOfCurrentMonth;
 
-            PopulateWeeklyHolidays();
+            // P9 Issue 22: enough days for the Projects grid header (Groups only reads the first 7).
+            PopulateWeeklyHolidays(7 * ViewWeeks);
 
             // PCAR tab (moved from Kpi Admin/Settings > PCAR Routes): its dropdowns are only needed when the tab is shown.
             if (RosterAccessRole != "ROEditor")
                 PopulatePcarDropdowns();
         }
 
-        private void PopulateWeeklyHolidays()
+        private void PopulateWeeklyHolidays(int days = 7)
         {
+            // P9 Issue 22: days = 7 x weeks shown (Fortnight / Monthly views cover 14 / 28 days)
+            var rangeEnd = StartDate.AddDays(days - 1);
+            if (EndDate > rangeEnd) rangeEnd = EndDate;
+
             // Fetch all public holidays to handle recurring matching (Month/Day)
             // Filtering for RepeatYearly or overlapping dates
             var holidays = _context.BroadcastBannerCalendarEvents
-                .Where(x => x.IsPublicHoliday && (x.RepeatYearly || (x.ExpiryDate >= StartDate && x.StartDate <= EndDate)))
+                .Where(x => x.IsPublicHoliday && (x.RepeatYearly || (x.ExpiryDate >= StartDate && x.StartDate <= rangeEnd)))
                 .ToList();
 
             var eventIds = holidays.Select(x => x.id).ToList();
@@ -196,7 +232,7 @@ namespace CityWatch.Web.Pages.roster
                 .ToList();
 
             WeeklyHolidays = new List<PublicHolidayDayInfo>();
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < days; i++)
             {
                 var date = StartDate.AddDays(i).Date;
                 
@@ -240,10 +276,10 @@ namespace CityWatch.Web.Pages.roster
             }
         }
 
-        private bool[] GetPublicHolidayFlags(string siteState, DateTime start)
+        private bool[] GetPublicHolidayFlags(string siteState, DateTime start, int days = 7)
         {
-            var flags = new bool[7];
-            for (int i = 0; i < 7; i++)
+            var flags = new bool[days];
+            for (int i = 0; i < days; i++)
             {
                 var date = start.AddDays(i).Date;
                 
@@ -261,10 +297,10 @@ namespace CityWatch.Web.Pages.roster
             return flags;
         }
 
-        private string[] GetPublicHolidayReasons(string siteState, DateTime start)
+        private string[] GetPublicHolidayReasons(string siteState, DateTime start, int days = 7)
         {
-            var reasons = new string[7];
-            for (int i = 0; i < 7; i++)
+            var reasons = new string[days];
+            for (int i = 0; i < days; i++)
             {
                 var date = start.AddDays(i).Date;
 
@@ -368,13 +404,17 @@ namespace CityWatch.Web.Pages.roster
             return new JsonResult(new { results = projects });
         }
 
-        public async Task<JsonResult> OnGetLoadRoster(int groupId, DateTime startDate)
+        public async Task<JsonResult> OnGetLoadRoster(int groupId, DateTime startDate, int weeks = 1)
         {
+            // P9 Issue 22: weeks = 1 (Weekly), 2 (Fortnight) or 4 (Monthly) - Projects tab view mode
+            weeks = NormaliseWeeks(weeks);
+            var totalDays = 7 * weeks;
+
             this.StartDate = startDate;
             this.EndDate = startDate.AddDays(6);
-            PopulateWeeklyHolidays();
+            PopulateWeeklyHolidays(totalDays);
 
-            var endDate = startDate.AddDays(6).AddDays(1).AddSeconds(-1);
+            var endDate = startDate.AddDays(totalDays).AddSeconds(-1);
 
             var groupSitesQuery = _context.RosterGroupSites
                 .Where(x => x.RosterGroupId == groupId);
@@ -407,20 +447,36 @@ namespace CityWatch.Web.Pages.roster
             // Fetches the current roster status (Paid, Invoiced, Cancelled) for each site from RosterSiteWeekStatuses.
             // This is used to display status stamps in the Booking grid for informational purposes.
             var siteIds = groupSites.Select(gs => gs.ClientSiteId).ToList();
-            var weekStatuses = await _context.RosterSiteWeekStatuses
-                .Where(x => siteIds.Contains(x.ClientSiteId) && x.StartDate == startDate)
-                .ToListAsync();
+            // P9 Issue 22: one status per displayed week (status is stored per site per week start)
+            var weekStarts = Enumerable.Range(0, weeks).Select(w => startDate.AddDays(7 * w)).ToList();
+            // Range filter (parameterised) rather than weekStarts.Contains(...): EF inlines a DateTime
+            // list as string literals, which SQL Server fails to convert for this column.
+            var periodEnd = startDate.AddDays(totalDays);
+            var weekStatuses = (await _context.RosterSiteWeekStatuses
+                .Where(x => siteIds.Contains(x.ClientSiteId) && x.StartDate >= startDate && x.StartDate < periodEnd)
+                .ToListAsync())
+                .Where(x => weekStarts.Contains(x.StartDate))
+                .ToList();
+
+            // Same rule as before, per week: saved status, else "Live" when the site has shifts that week.
+            string StatusFor(int siteId, DateTime weekStart)
+            {
+                var weekEnd = weekStart.AddDays(7);
+                return weekStatuses.FirstOrDefault(ws => ws.ClientSiteId == siteId && ws.StartDate == weekStart)?.Status
+                    ?? (schedules.Any(s => s.ClientSiteId == siteId && s.ShiftStart >= weekStart && s.ShiftStart < weekEnd) ? "Live" : "");
+            }
 
             var rosterData = groupSites.Select(gs => new
             {
                 siteId = gs.ClientSiteId,
                 siteName = gs.ClientSite.Name,
                 clientTypeName = gs.ClientSite.ClientType?.Name ?? "N/A",
-                // Injection of status for UI stamp rendering
-                status = weekStatuses.FirstOrDefault(ws => ws.ClientSiteId == gs.ClientSiteId)?.Status ?? (schedules.Any(s => s.ClientSiteId == gs.ClientSiteId) ? "Live" : ""),
-                isPublicHoliday = GetPublicHolidayFlags(gs.ClientSite.State, startDate),
-                publicHolidayReasons = GetPublicHolidayReasons(gs.ClientSite.State, startDate),
-                days = Enumerable.Range(0, 7).Select(dayOffset =>
+                // Injection of status for UI stamp rendering (first displayed week)
+                status = StatusFor(gs.ClientSiteId, startDate),
+                weekStatuses = weekStarts.Select(ws => StatusFor(gs.ClientSiteId, ws)).ToList(),
+                isPublicHoliday = GetPublicHolidayFlags(gs.ClientSite.State, startDate, totalDays),
+                publicHolidayReasons = GetPublicHolidayReasons(gs.ClientSite.State, startDate, totalDays),
+                days = Enumerable.Range(0, totalDays).Select(dayOffset =>
                 {
                     var targetDate = startDate.AddDays(dayOffset);
                     // Keep a guard's continuous (back-to-back) shifts together instead of letting
@@ -462,7 +518,18 @@ namespace CityWatch.Web.Pages.roster
                 }).ToList()
             }).ToList();
 
-            return new JsonResult(new { results = rosterData, projectStatus = rosterData.FirstOrDefault()?.status ?? "Live" });
+            var firstRow = rosterData.FirstOrDefault();
+            return new JsonResult(new
+            {
+                results = rosterData,
+                projectStatus = firstRow?.status ?? "Live",
+                // P9 Issue 22: per-week project status for the Fortnight / Monthly header
+                projectStatuses = weekStarts.Select((ws, i) => new
+                {
+                    weekStart = ws.ToString("yyyy-MM-dd"),
+                    status = firstRow != null ? firstRow.weekStatuses[i] : "Live"
+                }).ToList()
+            });
         }
 
         public JsonResult OnGetSearchProviders(string search, int? siteId)
@@ -1627,11 +1694,14 @@ namespace CityWatch.Web.Pages.roster
             return new JsonResult(new { success = false, message = "Project not found in group." });
         }
 
-        public async Task<IActionResult> OnPostCheckFutureData(int groupId, DateTime startDate, string option)
+        public async Task<IActionResult> OnPostCheckFutureData(int groupId, DateTime startDate, string option, int weeks = 1)
         {
             try
             {
-                var endDate = startDate.AddDays(7);
+                // P9 Issue 22: the source is the whole displayed period (1, 2 or 4 weeks)
+                weeks = NormaliseWeeks(weeks);
+                var periodDays = 7 * weeks;
+                var endDate = startDate.AddDays(periodDays);
                 var hasSourceData = await _context.RosterSchedules
                     .AnyAsync(x => x.RosterGroupId == groupId && !x.IsDeleted && x.ShiftStart >= startDate && x.ShiftStart < endDate);
 
@@ -1639,10 +1709,10 @@ namespace CityWatch.Web.Pages.roster
                 // not the current week's start date. Otherwise rolling over from the last week of
                 // a month (or a week spanning two months, e.g. 29 Jun - 05 Jul) finds zero target
                 // weeks and silently copies nothing. Must stay in sync with OnPostRolloverRoster.
-                var targetStart = startDate.AddDays(7);
+                var targetStart = startDate.AddDays(periodDays);
 
                 DateTime copyUntil;
-                if (option == "NextWeek") copyUntil = startDate.AddDays(14);
+                if (option == "NextWeek") copyUntil = targetStart.AddDays(periodDays); // next period
                 else if (option == "Month") copyUntil = new DateTime(targetStart.Year, targetStart.Month, 1).AddMonths(1);
                 else if (option == "Year") copyUntil = new DateTime(targetStart.Year, 12, 31).AddDays(1);
                 else return new JsonResult(new { success = false, message = "Invalid option." });
@@ -1660,8 +1730,14 @@ namespace CityWatch.Web.Pages.roster
             }
         }
 
-        public async Task<IActionResult> OnPostRolloverRoster(int groupId, DateTime startDate, string option, bool eraseFuture = false, bool clearNames = false)
+        public async Task<IActionResult> OnPostRolloverRoster(int groupId, DateTime startDate, string option, bool eraseFuture = false, bool clearNames = false, int weeks = 1)
         {
+            // P9 Issue 22: rollover copies the whole displayed period - 1 week (Weekly), 2 (Fortnight)
+            // or 4 (Monthly). Target week k (counted from the end of the period) copies source week
+            // k mod weeks, so the period repeats as a block. weeks = 1 is exactly the old behaviour.
+            weeks = NormaliseWeeks(weeks);
+            var periodDays = 7 * weeks;
+
             //p7-RolloverOverlapFix-start
             // Tracking for the three rollover fixes: shifts skipped because the guard was already
             // rostered, shifts queued in this run (not yet in the database), shifts created/erased so
@@ -1675,7 +1751,7 @@ namespace CityWatch.Web.Pages.roster
 
             try
             {
-                var endDate = startDate.AddDays(7);
+                var endDate = startDate.AddDays(periodDays);
                 var sourceSchedules = await _context.RosterSchedules
                     .Where(x => x.RosterGroupId == groupId && !x.IsDeleted && x.ShiftStart >= startDate && x.ShiftStart < endDate)
                     .ToListAsync();
@@ -1689,12 +1765,13 @@ namespace CityWatch.Web.Pages.roster
                 // 29 Jun - 05 Jul - fills the month the copy lands in instead of silently copying
                 // nothing. Mid-month rollovers are unaffected (target week is in the same month).
                 // Must stay in sync with OnPostCheckFutureData.
-                var targetStart = startDate.AddDays(7);
+                var targetStart = startDate.AddDays(periodDays);
 
                 DateTime copyUntil;
                 if (option == "NextWeek")
                 {
-                    copyUntil = startDate.AddDays(14);
+                    // Next period (next week / fortnight / 4 weeks)
+                    copyUntil = targetStart.AddDays(periodDays);
                 }
                 else if (option == "Month")
                 {
@@ -1755,13 +1832,18 @@ namespace CityWatch.Web.Pages.roster
                     currentTargetStart = currentTargetStart.AddDays(7);
                 }
 
-                foreach (var targetWeekStart in targetWeeks)
+                for (int targetIndex = 0; targetIndex < targetWeeks.Count; targetIndex++)
                 {
+                    var targetWeekStart = targetWeeks[targetIndex];
                     if (targetWeekStart.AddDays(6) < firstDayOfCurrentMonth) continue; // Safety check (kept date-based on purpose - see P9 Issue 65 note above)
 
-                    foreach (var source in sourceSchedules)
+                    // P9 Issue 22: which week of the displayed period this target week copies
+                    var sourceWeekStart = startDate.AddDays(7 * (targetIndex % weeks));
+                    var sourceWeekEnd = sourceWeekStart.AddDays(7);
+
+                    foreach (var source in sourceSchedules.Where(x => x.ShiftStart >= sourceWeekStart && x.ShiftStart < sourceWeekEnd))
                     {
-                        var dayOffset = (source.ShiftStart - startDate).Days;
+                        var dayOffset = (source.ShiftStart - sourceWeekStart).Days;
                         var newStart = targetWeekStart.AddDays(dayOffset).Add(source.ShiftStart.TimeOfDay);
                         var newEnd = targetWeekStart.AddDays(dayOffset).Add(source.ShiftEnd.TimeOfDay);
 

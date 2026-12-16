@@ -168,9 +168,17 @@
                 <!-- Date Navigation -->
                 <div class="col-auto flex-grow-1 text-center">
                     <div class="d-inline-flex align-items-center bg-white border rounded shadow-sm px-2 py-1">
-                        <a href="#" id="btnPrevWeek" class="btn btn-link btn-sm text-secondary p-0 px-2"><i class="fa fa-chevron-left"></i></a>
-                        <span class="font-weight-bold text-dark px-2" style="min-width: 160px; font-size: 0.9rem;">@Model.WeekRange</span>
-                        <a href="#" id="btnNextWeek" class="btn btn-link btn-sm text-secondary p-0 px-2"><i class="fa fa-chevron-right"></i></a>
+                        <a href="#" id="btnPrevWeek" class="btn btn-link btn-sm text-secondary p-0 px-2" title="Previous @(Model.ViewWeeks == 1 ? "week" : Model.ViewWeeks == 2 ? "fortnight" : "4 weeks")"><i class="fa fa-chevron-left"></i></a>
+                        <span class="font-weight-bold text-dark px-2" style="min-width: 160px; font-size: 0.9rem;">@Model.ProjectRange</span>
+                        <a href="#" id="btnNextWeek" class="btn btn-link btn-sm text-secondary p-0 px-2" title="Next @(Model.ViewWeeks == 1 ? "week" : Model.ViewWeeks == 2 ? "fortnight" : "4 weeks")"><i class="fa fa-chevron-right"></i></a>
+                    </div>
+                    @* P9 Issue 22: Projects tab view mode - Weekly / Fortnight / Monthly (screen + Rollover only, not the PDF) *@
+                    <div class="d-inline-flex align-items-center ml-2" title="View mode">
+                        <select id="projectViewMode" class="custom-select custom-select-sm shadow-sm font-weight-bold" style="width: auto; cursor: pointer;">
+                            <option value="weekly" selected="@(Model.ViewMode == "weekly")">Weekly</option>
+                            <option value="fortnight" selected="@(Model.ViewMode == "fortnight")">Fortnight</option>
+                            <option value="monthly" selected="@(Model.ViewMode == "monthly")">Monthly</option>
+                        </select>
                     </div>
                     <div class="d-inline-flex align-items-center ml-2" title="Jump to month">
                         <select class="custom-select custom-select-sm month-jump shadow-sm font-weight-bold text-uppercase" style="width: auto; cursor: pointer;">
@@ -207,8 +215,9 @@
             </div>
         </div>
 
-        <div class="row">
-            <div class="col-md-12">
+        @* P9 Issue 22: min-width 0 stops the flex row growing to the 14/28-day table, so the grid scrolls sideways instead *@
+        <div class="row" style="@(Model.ViewWeeks > 1 ? "min-width: 0; max-width: 100%;" : "")">
+            <div class="col-md-12" style="@(Model.ViewWeeks > 1 ? "min-width: 0;" : "")">
                 <div id="roster-empty-state" class="text-center p-5 my-3 bg-white border rounded" style="box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
                     <div style="font-size: 64px; color: #e9ecef; margin-bottom: 20px;">
                         <i class="fa fa-calendar-plus-o"></i>
@@ -219,19 +228,19 @@
                     </p>
                 </div>
 
-                <div id="roster-grid-container" style="display: none;">
-                    <table class="table table-bordered" id="roster_grid">
+                <div id="roster-grid-container" style="display: none; @(Model.ViewWeeks > 1 ? "overflow-x: auto;" : "")">
+                    <table class="table table-bordered @(Model.ViewWeeks > 1 ? "multi-week" : "")" id="roster_grid" style="@(Model.ViewWeeks > 1 ? "min-width: " + (190 + 130 * 7 * Model.ViewWeeks) + "px;" : "")">
                         <thead class="thead-light">
                             <tr>
-                                <th style="width: 15%;">Client Site</th>
-                                @for (int i = 0; i < 7; i++)
+                                <th style="width: @(Model.ViewWeeks == 1 ? "15%" : "190px");">Client Site</th>
+                                @for (int i = 0; i < 7 * Model.ViewWeeks; i++)
                                 {
                                     var currentDay = Model.StartDate.AddDays(i);
                                     var ph = Model.WeeklyHolidays != null && i < Model.WeeklyHolidays.Count ? Model.WeeklyHolidays[i] : null;
                                     var isNationalPh = ph != null && ph.IsPublicHoliday;
                                     var anyPh = ph != null && ph.IsPublicHoliday;
 
-                                    <th style="width: 12.14%;" title="@(isNationalPh ? ph.Reasons : "")">
+                                    <th style="width: @(Model.ViewWeeks == 1 ? "12.14%" : "130px");" class="@(Model.ViewWeeks > 1 && i > 0 && i % 7 == 0 ? "week-start" : "")" title="@(isNationalPh ? ph.Reasons : "")">
                                         <div>@currentDay.ToString("ddd dd MMM") @if (isNationalPh) { <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" style="width: 16px; height: 16px; fill: #FFA500; vertical-align: middle; margin-left: 4px;"><path d="M608 384h-141.2c-7.1 0-14.1-2.1-20.1-6.1L382.5 335.1l-64.2-42.8L192 384H32c-17.7 0-32-14.3-32-32s14.3-32 32-32h155.6l69.8-46.5c10.3-6.9 23.9-6.9 34.2 0l64.4 42.9 85.5 28.5H608c17.7 0 32 14.3 32 32s-14.3 32-32 32zM32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32h576c17.7 0 32 14.3 32 32s-14.3 32-32 32H32zM280.4 224l-59.3-59.3-59.3 59.3 59.3 59.3 59.3-59.3zM256 0c-43.8 0-82.6 25.1-102.3 62.4l-31.1-10.4c-8.4-2.8-17.5 1.7-20.3 10.1s1.7 17.5 10.1 20.3l31.1 10.4c.1 3.5.3 7 1.1 10.4 12.4 56.6 62.1 98.8 121.4 98.8s109-42.2 121.4-98.8c.8-3.5.9-7 1.1-10.4l31.1-10.4c8.4-2.8 12.9-11.9 10.1-20.3s-11.9-12.9-20.3-10.1l-31.1 10.4C338.6 25.1 299.8 0 256 0z"/></svg> }</div>
                                         <div>@currentDay.ToString("yyyy")</div>
                                     </th>
@@ -250,10 +259,12 @@
                                             <span class="total-value" id="grand_total_hours">0</span>
                                         </div>
                                     </div>
+                                    @* P9 Issue 22: per-week totals under the period total (Fortnight / Monthly only) *@
+                                    <div id="period_week_totals" class="period-week-totals"></div>
                                 </td>
-                                @for (int i = 0; i < 7; i++)
+                                @for (int i = 0; i < 7 * Model.ViewWeeks; i++)
                                 {
-                                    <td class="p-0">
+                                    <td class="p-0 @(Model.ViewWeeks > 1 && i > 0 && i % 7 == 0 ? "week-start" : "")">
                                         <div class="total-item">
                                             <span class="total-label">Daily Total</span>
                                             <span class="total-value day-total" data-day="@i">0</span>
@@ -783,11 +794,11 @@
                     </button>
                 </div>
                 <div class="modal-body" id="rolloverStep1">
-                    <p>Duplicate this week's roster to:</p>
+                    <p id="rolloverIntro">Duplicate this week's roster to:</p>
                     <div class="form-group">
                         <div class="custom-control custom-radio mb-2">
                             <input type="radio" id="optNextWeek" name="rolloverOption" class="custom-control-input" value="NextWeek" checked>
-                            <label class="custom-control-label" for="optNextWeek">Next week</label>
+                            <label class="custom-control-label" for="optNextWeek" id="optNextWeekLabel">Next week</label>
                         </div>
                         <div class="custom-control custom-radio mb-2">
                             <input type="radio" id="optMonth" name="rolloverOption" class="custom-control-input" value="Month">
@@ -803,7 +814,7 @@
                         <label class="custom-control-label font-weight-bold" for="optClearNames">Clear Names?</label>
                     </div>
                     <div class="alert alert-info">
-                        <i class="fa fa-info-circle mr-1"></i> This will replicate all shifts from the current week to the selected period.
+                        <i class="fa fa-info-circle mr-1"></i> <span id="rolloverInfoText">This will replicate all shifts from the current week to the selected period.</span>
                     </div>
                 </div>
                 <div class="modal-body" id="rolloverStep2" style="display:none;">
@@ -1421,6 +1432,24 @@
             color: #333 !important;
         }
 
+        /* P9 Issue 22: Fortnight / Monthly Projects grid - weekday/weekend colours repeat every 7 days
+           (columns 7/8 = Sat/Sun of week 1, 14/15 of week 2, ...) and a separator marks each new week. */
+        #roster_grid.multi-week tbody td.day-cell { background-color: #ffffff !important; }
+        #roster_grid.multi-week tbody td.day-cell:nth-child(7n) { background-color: #d7f0d7 !important; }
+        #roster_grid.multi-week tbody td.day-cell:nth-child(7n+8) { background-color: #fce4ec !important; }
+        #roster_grid.multi-week tbody td.day-cell.ph-highlight {
+            background: #FFF9C4 !important;
+            background-color: #FFF9C4 !important;
+            color: #333 !important;
+        }
+        #roster_grid.multi-week tbody td.day-cell:nth-child(7n+9),
+        #roster_grid.multi-week tfoot td.week-start,
+        #roster_grid.multi-week thead th.week-start { border-left: 3px solid #764ba2 !important; }
+        .period-week-totals { font-size: 10px; line-height: 1.3; padding: 0 6px 6px; text-align: center; }
+        .period-week-totals:empty { display: none; }
+        .period-week-totals .pwt-row { display: flex; justify-content: space-between; color: #555; }
+        .period-week-totals .pwt-row strong { color: #333; }
+
         .day-cell {
             position: relative;
         }
@@ -1487,6 +1516,11 @@
                 '#roster_grid tbody td:nth-child(8),#binder_grid tbody td:nth-child(8){background-color:#1a0d0d!important}',
                 '#roster_grid tbody td,#binder_grid tbody td{border-color:#333!important}',
                 /* Public holiday */
+                '#roster_grid.multi-week tbody td.day-cell{background-color:#121212!important}',
+                '#roster_grid.multi-week tbody td.day-cell:nth-child(7n){background-color:#0d1a0d!important}',
+                '#roster_grid.multi-week tbody td.day-cell:nth-child(7n+8){background-color:#1a0d0d!important}',
+                '#roster_grid.multi-week tbody td.day-cell.ph-highlight{background:#2a2500!important;background-color:#2a2500!important;color:#ffe082!important}',
+                '.period-week-totals .pwt-row,.period-week-totals .pwt-row strong{color:#e0e0e0!important}',
                 '#roster_grid tbody td.day-cell.ph-highlight,#binder_grid tbody td.day-cell.ph-highlight,#roster_grid tbody td.ph-highlight:nth-child(7),#roster_grid tbody td.ph-highlight:nth-child(8),#binder_grid tbody td.ph-highlight:nth-child(7),#binder_grid tbody td.ph-highlight:nth-child(8){background:#2a2500!important;background-color:#2a2500!important;color:#ffe082!important}',
                 /* Thead – protect gradient */
                 '#roster_grid,#binder_grid{border-color:#333!important;outline:none!important}',
@@ -1657,6 +1691,21 @@
             $('#binderToggle2').prop('checked', groupSupplierMode);
             var previousWeekDate = '@Model.PreviousWeek.ToString("yyyy-MM-dd")';
             var nextWeekDate = '@Model.NextWeek.ToString("yyyy-MM-dd")';
+            //P9-Issue22-ViewMode-start
+            // Projects tab view mode: weekly (1 week) / fortnight (2) / monthly (4). It drives the Projects
+            // grid, its prev/next stepping and Rollover. Groups tab + PDF always stay on one week.
+            var projectViewMode = '@Model.ViewMode';
+            var projectViewWeeks = @Model.ViewWeeks;
+            var projectViewDays = 7 * projectViewWeeks;
+            var projectPrevDate = '@Model.ProjectPreviousStart.ToString("yyyy-MM-dd")';
+            var projectNextDate = '@Model.ProjectNextStart.ToString("yyyy-MM-dd")';
+            var projectPeriodNoun = projectViewWeeks === 1 ? 'week' : (projectViewWeeks === 2 ? 'fortnight' : '4 weeks');
+
+            // Weekly is the default, so it is left out of the URL (old links keep working unchanged)
+            function viewParam() {
+                return projectViewMode && projectViewMode !== 'weekly' ? '&view=' + projectViewMode : '';
+            }
+            //P9-Issue22-ViewMode-end
 
             function getHeaders() {
                 var token = $('#antiForgeryForm input[name="__RequestVerificationToken"]').val();
@@ -1696,6 +1745,7 @@
                 if (currentGroupId) newUrl += '&groupId=' + currentGroupId;
                 if (currentBinderId) newUrl += '&binderId=' + currentBinderId;
                 if (activeTab) newUrl += '&tab=' + activeTab;
+                newUrl += viewParam(); // P9 Issue 22
                 window.history.replaceState({ path: newUrl }, '', newUrl);
             }
 
@@ -1759,19 +1809,35 @@
             });
 
             // Week navigation handlers
+            // P9 Issue 22: Projects arrows step by the selected period (1 / 2 / 4 weeks);
+            // Groups arrows keep stepping one week.
             $('#btnPrevWeek, #btnPrevWeekBinder').on('click', function(e) {
                 e.preventDefault();
-                var url = '/roster/Booking?startDate=' + previousWeekDate + '&tab=' + activeTab;
+                var target = this.id === 'btnPrevWeek' ? projectPrevDate : previousWeekDate;
+                var url = '/roster/Booking?startDate=' + target + '&tab=' + activeTab;
                 if (currentGroupId) url += '&groupId=' + currentGroupId;
                 if (currentBinderId) url += '&binderId=' + currentBinderId;
+                url += viewParam();
                 window.location.href = url;
             });
 
             $('#btnNextWeek, #btnNextWeekBinder').on('click', function(e) {
                 e.preventDefault();
-                var url = '/roster/Booking?startDate=' + nextWeekDate + '&tab=' + activeTab;
+                var target = this.id === 'btnNextWeek' ? projectNextDate : nextWeekDate;
+                var url = '/roster/Booking?startDate=' + target + '&tab=' + activeTab;
                 if (currentGroupId) url += '&groupId=' + currentGroupId;
                 if (currentBinderId) url += '&binderId=' + currentBinderId;
+                url += viewParam();
+                window.location.href = url;
+            });
+
+            // P9 Issue 22: switching view mode keeps the same start date and reloads the Projects grid
+            $('#projectViewMode').on('change', function() {
+                var mode = $(this).val();
+                var url = '/roster/Booking?startDate=' + currentStartDate + '&tab=projects';
+                if (currentGroupId) url += '&groupId=' + currentGroupId;
+                if (currentBinderId) url += '&binderId=' + currentBinderId;
+                if (mode && mode !== 'weekly') url += '&view=' + mode;
                 window.location.href = url;
             });
 
@@ -1783,6 +1849,7 @@
                 var url = '/roster/Booking?startDate=' + targetDate + '&tab=' + activeTab;
                 if (currentGroupId) url += '&groupId=' + currentGroupId;
                 if (currentBinderId) url += '&binderId=' + currentBinderId;
+                url += viewParam(); // P9 Issue 22
                 window.location.href = url;
             });
 
@@ -2156,6 +2223,35 @@
                 return name.substring(0, maxLength - 2) + "..";
             }
 
+            //P9-Issue22-ViewMode-start
+            // One status selector per displayed week (status is stored per site per week start).
+            // Each selector carries its own week start for SaveProjectRosterStatus.
+            function multiWeekStatusHtml(weekStatuses, lockedStatusList) {
+                var html = '';
+                var options = [
+                    ['Live', '🟩 Live'], ['Invoiced', '🟦 Invoiced'], ['Paid', '🟥 Paid'],
+                    ['Disputed', '🟧 Disputed'], ['Cancelled', '⬛ Cancelled']
+                ];
+                weekStatuses.forEach(function (ws) {
+                    var p = ws.weekStart.split('-');
+                    var label = 'Wk ' + p[2] + '/' + p[1];
+                    var status = ws.status || 'Live';
+                    var locked = lockedStatusList.indexOf(status.toUpperCase()) !== -1;
+                    html += '<div class="ml-3 d-flex align-items-center header-status-container" data-project-id="' + currentGroupId + '" data-week-start="' + ws.weekStart + '">' +
+                        '<label class="mb-0 mr-1 text-muted font-weight-bold p-0" style="font-size: 0.65rem; text-transform: uppercase;">' + label + '</label>' +
+                        '<select class="form-control form-control-xs project-status-select font-weight-bold" style="width: 100px; height: 24px; padding: 0 5px; font-size: 0.75rem;">';
+                    options.forEach(function (o) {
+                        html += '<option value="' + o[0] + '" ' + (status === o[0] ? 'selected' : '') + '>' + o[1] + '</option>';
+                    });
+                    html += '</select>' +
+                        '<span class="status-loading ml-1" style="display:none;"><i class="fa fa-spinner fa-spin text-primary"></i></span>' +
+                        (locked ? '<span class="ml-1 text-danger" title="This week is locked (' + status + '). Change status to Live or Disputed to edit shifts."><i class="fa fa-lock"></i></span>' : '') +
+                        '</div>';
+                });
+                return html;
+            }
+            //P9-Issue22-ViewMode-end
+
             function loadRoster() {
                 console.log('Loading roster for Group ID:', currentGroupId);
                 if (!currentGroupId) return;
@@ -2165,23 +2261,25 @@
                 // isDayLocked is now derived from the site's week STATUS - see the
                 // row.days.forEach loop below.
 
-                $('#roster_grid tbody').empty().append('<tr><td colspan="8" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
+                var gridColspan = projectViewDays + 1; // P9 Issue 22: 8 / 15 / 29 columns
+                $('#roster_grid tbody').empty().append('<tr><td colspan="' + gridColspan + '" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
 
                 $.ajax({
                     url: '/roster/Booking?handler=LoadRoster',
                     type: 'GET',
-                    data: { groupId: currentGroupId, startDate: currentStartDate },
+                    data: { groupId: currentGroupId, startDate: currentStartDate, weeks: projectViewWeeks },
                     success: function (res) {
                         var tbody = $('#roster_grid tbody');
                         tbody.empty();
 
                         if (res.results.length === 0) {
-                            tbody.append('<tr><td colspan="8" class="text-center text-muted">No sites added to this project. Search and add a site above.</td></tr>');
+                            tbody.append('<tr><td colspan="' + gridColspan + '" class="text-center text-muted">No sites added to this project. Search and add a site above.</td></tr>');
                             $('#roster_footer').hide();
                             return;
                         }
 
-                        var dailyTotals = [0, 0, 0, 0, 0, 0, 0];
+                        var dailyTotals = [];
+                        for (var dt = 0; dt < projectViewDays; dt++) dailyTotals.push(0);
                         var grandTotal = 0;
 
                         // Add Project Header Row for consistency with Groups tab
@@ -2189,10 +2287,11 @@
                         // P9 Issue 65: lock symbol next to Status when the week is read-only
                         var lockedStatusList = ['INVOICED', 'PAID', 'CANCELLED'];
                         var isProjectLocked = lockedStatusList.indexOf((res.projectStatus || '').toUpperCase()) !== -1;
-                        var headerHtml = '<tr class="bg-light"><td colspan="8" class="py-1 px-3">' +
+                        var headerHtml = '<tr class="bg-light"><td colspan="' + gridColspan + '" class="py-1 px-3">' +
                             '<div class="d-flex align-items-center justify-content-between">' +
                             '<div class="d-flex align-items-center">' +
                                 '<i class="fa fa-folder-open text-primary mr-2"></i><strong style="font-size: 1rem;">Project: ' + projName + '</strong>' +
+                                (projectViewWeeks === 1 ?
                                 '<div class="ml-4 d-flex align-items-center header-status-container" data-project-id="' + currentGroupId + '">' +
                                     '<label class="mb-0 mr-2 text-muted font-weight-bold p-0" style="font-size: 0.65rem; text-transform: uppercase;">Status</label>' +
                                     '<select class="form-control form-control-xs project-status-select font-weight-bold" style="width: 100px; height: 24px; padding: 0 5px; font-size: 0.75rem;">' +
@@ -2205,7 +2304,9 @@
                                     '<span class="status-loading ml-2" style="display:none;"><i class="fa fa-spinner fa-spin text-primary"></i> <small class="text-primary italic">Updating...</small></span>' +
                                     // P9 Issue 65: lock indicator - visible when status is Invoiced/Paid/Cancelled
                                     (isProjectLocked ? '<span class="ml-2 text-danger" title="This week is locked (' + res.projectStatus + '). Change status to Live or Disputed to edit shifts."><i class="fa fa-lock"></i></span>' : '') +
-                                '</div>' +
+                                '</div>'
+                                // P9 Issue 22: status is saved per week, so Fortnight / Monthly show one selector per week
+                                : multiWeekStatusHtml(res.projectStatuses || [], lockedStatusList)) +
                             '</div>' +
                             '</div></td></tr>';
                         tbody.append(headerHtml);
@@ -2214,6 +2315,10 @@
                             // P9 Issue 65: lock is linked to the week STATUS, not the calendar month.
                             // Invoiced / Paid / Cancelled = locked; Live / Disputed / none = editable.
                             var isRowLocked = !!(row.status && lockedStatusList.indexOf(row.status.toUpperCase()) !== -1);
+                            // P9 Issue 22: in Fortnight / Monthly each week locks on its own status
+                            var rowWeekLocked = (row.weekStatuses || [row.status]).map(function (ws) {
+                                return !!(ws && lockedStatusList.indexOf(ws.toUpperCase()) !== -1);
+                            });
                             var statusHtml = '';
                             if (row.status) {
                                 var imgName = '';
@@ -2294,7 +2399,9 @@
                                 var cellDate = new Date(currentStartDate);
                                 cellDate.setDate(cellDate.getDate() + index);
                                 // P9 Issue 65: locking derives from the row's week status (see isRowLocked above)
-                                var isDayLocked = isRowLocked;
+                                // P9 Issue 22: ...of the week this day falls in (Fortnight / Monthly)
+                                var weekIdx = Math.floor(index / 7);
+                                var isDayLocked = weekIdx < rowWeekLocked.length ? rowWeekLocked[weekIdx] : isRowLocked;
 
                                     var isPh = (row.isPublicHoliday && row.isPublicHoliday[index]);
                                     var phClass = isPh ? "ph-highlight" : "";
@@ -2381,6 +2488,25 @@
                             $('#grand_total_hours').text(grandTotal.toFixed(2).replace(/\.00$/, '') + 'h');
                             $('.total-label:contains("Weekly Pay")').text("Weekly Total");
                         }
+
+                        //P9-Issue22-ViewMode-start
+                        // Fortnight / Monthly: the big figure is the whole period, with one line per week under it.
+                        var weekTotalsBox = $('#period_week_totals').empty();
+                        if (projectViewWeeks > 1) {
+                            var periodLabel = (projectViewWeeks === 2 ? 'Fortnight' : 'Monthly') + (projectFinancialMode ? ' Pay' : ' Total');
+                            $('#grand_total_hours').siblings('.total-label').text(periodLabel);
+                            var wsParts = currentStartDate.split('-');
+                            for (var w = 0; w < projectViewWeeks; w++) {
+                                var weekSum = 0;
+                                for (var d = w * 7; d < w * 7 + 7; d++) weekSum += dailyTotals[d];
+                                var wkDate = new Date(wsParts[0], wsParts[1] - 1, wsParts[2]);
+                                wkDate.setDate(wkDate.getDate() + w * 7);
+                                var wkLabel = 'Wk ' + String(wkDate.getDate()).padStart(2, '0') + '/' + String(wkDate.getMonth() + 1).padStart(2, '0');
+                                var wkValue = projectFinancialMode ? '$' + weekSum.toFixed(2) : weekSum.toFixed(2).replace(/\.00$/, '') + 'h';
+                                weekTotalsBox.append('<div class="pwt-row"><span>' + wkLabel + '</span><strong>' + wkValue + '</strong></div>');
+                            }
+                        }
+                        //P9-Issue22-ViewMode-end
 
                         $('.day-total').each(function () {
                             var day = $(this).data('day');
@@ -3178,6 +3304,17 @@
 
             $('#btnShowRollover').on('click', function() {
                 if (!currentGroupId) return;
+                // P9 Issue 22: wording follows the view mode - Rollover copies the whole displayed period
+                if (projectViewWeeks === 1) {
+                    $('#rolloverIntro').text("Duplicate this week's roster to:");
+                    $('#optNextWeekLabel').text('Next week');
+                    $('#rolloverInfoText').text('This will replicate all shifts from the current week to the selected period.');
+                } else {
+                    var periodName = projectViewWeeks === 2 ? 'fortnight' : '4 weeks';
+                    $('#rolloverIntro').text('Duplicate the roster for this ' + periodName + ' (' + $('#btnPrevWeek').next('span').text().trim() + ') to:');
+                    $('#optNextWeekLabel').text(projectViewWeeks === 2 ? 'Next fortnight' : 'Next 4 weeks');
+                    $('#rolloverInfoText').text('This will replicate all shifts from the current ' + periodName + ' (' + projectViewWeeks + ' weeks) to the selected period, repeating the ' + projectViewWeeks + '-week pattern.');
+                }
                 $('#rolloverStep1').show();
                 $('#rolloverStep2').hide();
                 $('#btnConfirmRollover').show();
@@ -3201,7 +3338,8 @@
                     data: {
                         groupId: currentGroupId,
                         startDate: currentStartDate,
-                        option: option
+                        option: option,
+                        weeks: projectViewWeeks // P9 Issue 22: roll over the whole displayed period
                     },
                     success: function (res) {
                         if (res.success) {
@@ -3215,7 +3353,7 @@
                             } else {
                                 if (!res.hasSourceData) {
                                     btn.prop('disabled', false).text('Confirm Rollover');
-                                    alert('Both the current week and the target period are empty. No shifts to copy or clear.');
+                                    alert('Both the current ' + projectPeriodNoun + ' and the target period are empty. No shifts to copy or clear.');
                                     return;
                                 }
                                 // No future data, proceed with rollover normally (Erase = false)
@@ -3241,7 +3379,7 @@
 
             function executeRollover(option, eraseFuture) {
                 if (!rolloverHasSourceData && eraseFuture) {
-                    if (!confirm('The current week is empty. Clicking "OK" will CLEAR all existing future shifts for the selected period. Do you want to proceed?')) {
+                    if (!confirm('The current ' + projectPeriodNoun + ' is empty. Clicking "OK" will CLEAR all existing future shifts for the selected period. Do you want to proceed?')) {
                         var executeBtn = $('#btnExecuteRollover').is(':visible') ? $('#btnExecuteRollover') : $('#btnConfirmRollover');
                         executeBtn.prop('disabled', false).text(executeBtn.is('#btnExecuteRollover') ? 'Execute Rollover' : 'Confirm Rollover');
                         return;
@@ -3260,7 +3398,8 @@
                         startDate: currentStartDate,
                         option: option,
                         eraseFuture: eraseFuture,
-                        clearNames: $('#optClearNames').is(':checked')
+                        clearNames: $('#optClearNames').is(':checked'),
+                        weeks: projectViewWeeks // P9 Issue 22: roll over the whole displayed period
                     },
                     success: function (res) {
                         executeBtn.prop('disabled', false).text(executeBtn.is('#btnExecuteRollover') ? 'Execute Rollover' : 'Confirm Rollover');
@@ -4028,6 +4167,8 @@
                 var projectId = container.data('project-id');
                 var status = select.val();
                 var loading = container.find('.status-loading');
+                // P9 Issue 22: Fortnight / Monthly selectors carry their own week start
+                var statusWeekStart = container.attr('data-week-start') || currentStartDate;
 
                 loading.fadeIn();
 
@@ -4035,7 +4176,7 @@
                     url: '/roster/Booking?handler=SaveProjectRosterStatus',
                     type: 'POST',
                     headers: getHeaders(),
-                    data: { projectId: projectId, startDate: currentStartDate, status: status },
+                    data: { projectId: projectId, startDate: statusWeekStart, status: status },
                     success: function (res) {
                         loading.fadeOut();
                         if (res.success) {
