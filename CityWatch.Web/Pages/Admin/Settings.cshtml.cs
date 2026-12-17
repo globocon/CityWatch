@@ -1926,8 +1926,8 @@ namespace CityWatch.Web.Pages.Admin
                 if (frequency == "ThisWeek")
                 {
 
-                    // Assuming the week starts on Monday and ends on Sunday
-                    int daysToSubtract = (int)today.DayOfWeek - (int)DayOfWeek.Monday;
+                    // Week runs Monday to Sunday; DayOfWeek.Sunday is 0, so on a Sunday go back 6 days
+                    int daysToSubtract = ((int)today.DayOfWeek + 6) % 7;
                     startDate = today.AddDays(-daysToSubtract);
 
                     endDate = startDate.AddDays(6);
