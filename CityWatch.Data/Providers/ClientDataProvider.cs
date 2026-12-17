@@ -663,106 +663,27 @@ namespace CityWatch.Data.Providers
 
 
         }
+        // Guard details come from the guard record, so guards who have never logged in still have them.
         public string GetGuardlogName(int GuardID, DateTime enddate)
         {
-            var TimesheetName = "";
-            var guardLogin = _context.GuardLogins
-                .Include(x => x.Guard)
-     .FirstOrDefault(x => x.GuardId == GuardID);
-
-            if (guardLogin != null && guardLogin.Guard != null && guardLogin.Guard.Name != null)
-
-            {
-                return guardLogin.Guard.Name;
-            }
-            else
-            {
-                return "";
-            }
-            //if (guardLogin!=null)
-            //{
-            //    if (guardLogin.SmartWandId != null)
-            //    {
-            //        var Name = _context.ClientSiteSmartWands.Where(x => x.Id == guardLogin.SmartWandId).FirstOrDefault();
-            //        TimesheetName = Name.SmartWandId;
-            //    }
-            //    else
-            //    {
-            //        var Name = _context.IncidentReportPositions.Where(x => x.Id == guardLogin.PositionId).FirstOrDefault();
-            //        TimesheetName = Name.Name;
-            //    }
-            //}
-
-            //return TimesheetName;
-
-
+            return _context.Guards.Where(x => x.Id == GuardID).Select(x => x.Name).FirstOrDefault() ?? "";
         }
         public string GetGuardLicenseNo(int GuardID, DateTime enddate)
         {
-
-            var guardLogin = _context.GuardLogins
-                .Include(x => x.Guard)
-     .FirstOrDefault(x => x.GuardId == GuardID);
-
-            if (guardLogin != null && guardLogin.Guard != null && guardLogin.Guard.SecurityNo != null)
-            {
-                return guardLogin.Guard.SecurityNo;
-            }
-            else
-            {
-                return "";
-            }
+            return _context.Guards.Where(x => x.Id == GuardID).Select(x => x.SecurityNo).FirstOrDefault() ?? "";
         }
         public string GetGuardEnrollment(int GuardID)
         {
-
-            var guardLogin = _context.GuardLogins
-                .Include(x => x.Guard)
-     .FirstOrDefault(x => x.GuardId == GuardID);
-
-            if (guardLogin != null && guardLogin.Guard != null && guardLogin.Guard.DateEnrolled.HasValue)
-            {
-                DateTime date = guardLogin.Guard.DateEnrolled.Value;
-                return date.ToString("dd-MMM-yyyy").ToUpper();
-            }
-            else
-            {
-                return "";
-            }
+            var dateEnrolled = _context.Guards.Where(x => x.Id == GuardID).Select(x => x.DateEnrolled).FirstOrDefault();
+            return dateEnrolled.HasValue ? dateEnrolled.Value.ToString("dd-MMM-yyyy").ToUpper() : "";
         }
         public string GetGuardLicenseState(int GuardID)
         {
-
-            var guardLogin = _context.GuardLogins
-                .Include(x => x.Guard)
-     .FirstOrDefault(x => x.GuardId == GuardID);
-
-            if (guardLogin != null && guardLogin.Guard != null && guardLogin.Guard.State != null)
-            {
-
-                return guardLogin.Guard.State;
-            }
-            else
-            {
-                return "";
-            }
+            return _context.Guards.Where(x => x.Id == GuardID).Select(x => x.State).FirstOrDefault() ?? "";
         }
         public string GetGuardCRMSupplier(int GuardID)
         {
-
-            var guardLogin = _context.GuardLogins
-                .Include(x => x.Guard)
-     .FirstOrDefault(x => x.GuardId == GuardID);
-
-            if (guardLogin != null && guardLogin.Guard != null && guardLogin.Guard.Provider != null)
-            {
-
-                return guardLogin.Guard.Provider;
-            }
-            else
-            {
-                return "";
-            }
+            return _context.Guards.Where(x => x.Id == GuardID).Select(x => x.Provider).FirstOrDefault() ?? "";
         }
         public string GetGuardlogSite(int GuardID, DateTime enddate)
         {
@@ -3646,6 +3567,8 @@ namespace CityWatch.Data.Providers
                 .Where(z => z.ClientSiteId == clientSiteId)
                 .ToList();
         }
+        // Guards needing a timesheet: logged in at, or rostered on, the sites in the date range.
+        // Rostered-only guards come back as unsaved GuardLogin rows with just the guard and site set.
         public List<GuardLogin> GetGuardDetailsAll(int[] clientSiteIds, string startdate, string endDate)
         {
             DateTime startDateParsed;
@@ -3673,6 +3596,29 @@ namespace CityWatch.Data.Providers
        .AsEnumerable() // Switch to client-side evaluation
        .DistinctBy(x => new { x.GuardId, x.ClientSiteId }) // Ensure guards working multi-site are included for each site
        .ToList();
+
+            // P9 Issue 33: guards rostered at the site need a timesheet too, even before (or without) a login.
+            // Same date range as GetGuardRosterDetails, which fills the BOOKING side. Skips shifts the guard
+            // won't work: declined, cancelled, or handed to a relief guard / company.
+            var rosterEnd = endDateParsed.Date.AddDays(1);
+            var rosteredGuards = _context.RosterSchedules
+                .Where(x => clientSiteIds.Contains(x.ClientSiteId) &&
+                            x.GuardId.HasValue &&
+                            !x.IsDeleted &&
+                            x.Status != RosterShiftStatus.Declined &&
+                            x.Status != RosterShiftStatus.Cancelled &&
+                            !x.ReliefGuardId.HasValue &&
+                            string.IsNullOrEmpty(x.ReliefProviderName) &&
+                            x.ShiftStart >= startDateParsed.Date &&
+                            x.ShiftStart < rosterEnd)
+                .Select(x => new { GuardId = x.GuardId.Value, x.ClientSiteId, x.ClientSite })
+                .Distinct()
+                .ToList();
+
+            var loggedIn = clientSiteDetails.Select(x => (x.GuardId, x.ClientSiteId)).ToHashSet();
+            clientSiteDetails.AddRange(rosteredGuards
+                .Where(x => !loggedIn.Contains((x.GuardId, x.ClientSiteId)))
+                .Select(x => new GuardLogin { GuardId = x.GuardId, ClientSiteId = x.ClientSiteId, ClientSite = x.ClientSite }));
 
             return clientSiteDetails;
         }
