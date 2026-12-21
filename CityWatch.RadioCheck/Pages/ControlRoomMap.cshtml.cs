@@ -129,14 +129,15 @@ namespace CityWatch.RadioCheck.Pages
                    then shows "not reported", which also reads correctly as "old build". */
                 string appVersion = null;
                 DateTime? appVersionSeen = null;
+                string appPlatform = null;
                 try
                 {
                     var v = _context.GuardMobileAppVersions
                         .Where(x => x.GuardId == guardId)
                         .OrderByDescending(x => x.LastSeen)
-                        .Select(x => new { x.AppVersion, x.LastSeen })
+                        .Select(x => new { x.AppVersion, x.LastSeen, x.Platform })
                         .FirstOrDefault();
-                    if (v != null) { appVersion = v.AppVersion; appVersionSeen = v.LastSeen; }
+                    if (v != null) { appVersion = v.AppVersion; appVersionSeen = v.LastSeen; appPlatform = v.Platform; }
                 }
                 catch (Exception) { /* table not deployed yet — identity still answers */ }
 
@@ -148,7 +149,8 @@ namespace CityWatch.RadioCheck.Pages
                     mobile = g.Mobile,
                     email = g.Email,
                     appVersion,
-                    appVersionSeen
+                    appVersionSeen,
+                    appPlatform
                 });
             }
             catch (Exception)

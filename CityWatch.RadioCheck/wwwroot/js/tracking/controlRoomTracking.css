@@ -686,3 +686,6 @@ body.trk-dark .trk-search-sect { border-top-color: #1c2b45; color: #8ca3c3; }
     .trk-online-fab { bottom: 90px; left: 8px; padding: 7px 10px; font-size: 11px; }
     body.trk-card-open .trk-online-fab { display: none; }
 }
+
+/* Phone platform (Android / iOS) beside the app build on the guard badge and search rows. */
+.trk-os-icon { display: inline-block; vertical-align: -2px; flex: none; }

@@ -685,6 +685,17 @@
     /* #153 Part 2: the popup wears the guard's licence the way the guard wears the
        physical one — number always in view, phone/email one tap behind Contact.
        (The HR pin is an HR credential, not an identity — the server never sends it.) */
+    /* Android robot / Apple logo for the phone that reported the app build; 📱 when unknown. */
+    function osIconHtml(platform) {
+        const p = String(platform || '').toLowerCase();
+        const svg = (label, fill, d) => `<svg viewBox="0 0 24 24" width="13" height="13" fill="${fill}" style="vertical-align:-2px" role="img" aria-label="${label}"><title>${label}</title><path d="${d}"/></svg>`;
+        if (p.includes('android'))
+            return svg('Android', '#3DDC84', 'M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48C13.85 1.23 12.95 1 12 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31C6.97 3.26 6 5.01 6 7h12c0-1.99-.97-3.75-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z');
+        if (p.includes('ios') || p.includes('iphone') || p.includes('ipad') || p.includes('apple'))
+            return svg('iOS', 'currentColor', 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701');
+        return '&#128241;';
+    }
+
     function identHtml(g) {
         const ident = guardIdentCache[g.guardId];
         if (!ident) return '<div class="crm-idbadge"><span class="lic" style="color:var(--text-dim)">Loading guard ID&hellip;</span></div>';
@@ -695,7 +706,7 @@
         /* P4#153: app build the phone last reported. No report = a build from before the
            app started reporting — say so, because "old app" is the triage answer. */
         const appLine = ident.appVersion
-            ? `&#128241; App ${esc(ident.appVersion)}${ident.appVersionSeen ? ' <span style="color:var(--text-dim)">· reported ' + esc(new Date(ident.appVersionSeen).toLocaleDateString()) + '</span>' : ''}`
+            ? `${osIconHtml(ident.appPlatform)} App ${esc(ident.appVersion)}${ident.appVersionSeen ? ' <span style="color:var(--text-dim)">· reported ' + esc(new Date(ident.appVersionSeen).toLocaleDateString()) + '</span>' : ''}`
             : `&#128241; ${dim('app version not reported — likely an old build')}`;
         return `
             <div class="crm-idbadge">
