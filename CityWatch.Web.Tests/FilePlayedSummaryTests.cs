@@ -89,6 +89,27 @@ namespace CityWatch.Web.Tests
             Assert.IsFalse(body.Contains("<b>Horn"));
         }
 
+        [TestMethod]
+        public void Sites_and_files_are_in_A_to_Z_order_whatever_their_counts()
+        {
+            // The busiest site and file are last alphabetically, so a count order would put them first.
+            var plays = new List<FilePlayedRecord> { Play(3, "Siren"), Play(3, "Siren"), Play(3, "Siren"), Play(1, "alarm"), Play(2, "Horn") };
+            plays[3].ClientSiteName = "beach";
+            plays[4].ClientSiteName = "Airport";
+
+            var body = FilePlayedSummaryEmailBuilder.BuildBody(Day, plays);
+
+            AssertInOrder(body, "Airport", "beach", "Site 3");
+            AssertInOrder(body, ">alarm</th>", ">Horn</th>", ">Siren</th>");
+        }
+
+        private static void AssertInOrder(string text, params string[] values)
+        {
+            var positions = values.Select(v => text.IndexOf(v, StringComparison.Ordinal)).ToList();
+            Assert.IsTrue(positions.All(x => x >= 0), "missing: " + string.Join(", ", values));
+            CollectionAssert.AreEqual(positions.OrderBy(x => x).ToList(), positions, string.Join(", ", values));
+        }
+
         private static FilePlayedSummaryService Service(List<FilePlayedRecord> plays, Mock<IAlertEmailServices> email, Mock<IClientDataProvider> client)
         {
             var provider = new Mock<IFilePlayedDataProvider>();

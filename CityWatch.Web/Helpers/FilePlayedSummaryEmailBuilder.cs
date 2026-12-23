@@ -10,7 +10,7 @@ namespace CityWatch.Web.Helpers
 {
     /// <summary>
     /// P1#377: lays out the daily "Sound files played" email - sites down the side, files across
-    /// the top, number of plays in each cell.
+    /// the top, number of plays in each cell. Sites and files are both in A-Z order.
     ///
     /// Built for Outlook on the desktop, which renders with Word: nested tables, widths and
     /// colours repeated as attributes, styles inline, and no images, so nothing is blocked or
@@ -67,15 +67,13 @@ namespace CityWatch.Web.Helpers
                     ByFile = g.GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(x => x.Key, x => x.Count(), StringComparer.OrdinalIgnoreCase)
                 })
-                .OrderByDescending(x => x.Total)
-                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var files = plays
                 .GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new { Name = g.Key, Total = g.Count() })
-                .OrderByDescending(x => x.Total)
-                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var tableWidth = SiteWidth + TotalWidth + files.Count * FileWidth;
@@ -110,7 +108,7 @@ namespace CityWatch.Web.Helpers
                 html.Append("</tr>");
 
                 // One row per site
-                var busiest = sites[0].Total;
+                var busiest = sites.Max(x => x.Total);
                 foreach (var site in sites)
                 {
                     html.Append("<tr>")
