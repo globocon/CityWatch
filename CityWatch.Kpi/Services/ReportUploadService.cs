@@ -17,6 +17,8 @@ namespace CityWatch.Kpi.Services
 {
     public interface IReportUploadService
     {
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by IReportUploadFastService.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         Task<bool> ProcessUpload(DateTime reportFromDate);
         Task<bool> ProcessUploadTimesheet(DateTime reportFromDate);
          Task<bool> ProcessUploadKV(DateTime reportFromDate);
@@ -58,6 +60,9 @@ namespace CityWatch.Kpi.Services
             _kpiKVReportGenerator = kpiKVReportGenerator;
         }
 
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by ReportUploadFastService.ProcessUpload.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
+        // CreateExtraDropboxFolders and CreateCustomDropboxFolders stay: the timesheet and key vehicle uploads use them.
         public async Task<bool> ProcessUpload(DateTime reportFromDate)
         {
             var dropboxSettings = new DropboxSettings(_settings.DropboxAppKey, _settings.DropboxAppSecret, _settings.DropboxAccessToken,

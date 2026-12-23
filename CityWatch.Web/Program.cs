@@ -54,6 +54,10 @@ builder.Services.AddScoped<IGuardNotificationDataProvider, GuardNotificationData
 builder.Services.AddScoped<IIrUploadService, IrUploadService>();
 builder.Services.AddScoped<IClientSiteWandDataProvider, ClientSiteWandDataProvider>();
 builder.Services.AddScoped<ISiteLogUploadService, SiteLogUploadService>();
+// api/SiteLogFast - performance copy of the daily site log dump. See docs/SCHEDULER-FAST-API.md
+builder.Services.AddScoped<ISiteLogUploadFastService, SiteLogUploadFastService>();
+builder.Services.AddScoped<IGuardLogReportFastGenerator, GuardLogReportFastGenerator>();
+builder.Services.AddScoped<IKeyVehicleLogReportFastGenerator, KeyVehicleLogReportFastGenerator>();
 builder.Services.AddScoped<IKeyVehicleLogReportGenerator, KeyVehicleLogReportGenerator>();
 builder.Services.AddScoped<IPatrolDataReportService, PatrolDataReportService>();
 builder.Services.AddScoped<IGuardLogZipGenerator, GuardLogZipGenerator>();
