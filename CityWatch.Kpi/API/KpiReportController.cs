@@ -93,6 +93,8 @@ namespace CityWatch.Kpi.API
             return success;
         }
 
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by api/KpiReportFast/Upload.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         [Route("[action]", Name = "Upload")]
         [HttpGet]
         public async Task<bool> Upload()

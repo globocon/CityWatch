@@ -25,6 +25,8 @@ namespace CityWatch.Web.Services
     {
         void ProcessDailyGuardLogs();
         void ProcessDailyGuardLogsSecondRun();
+        // TO BE DELETED (SCHEDULER-FAST-API): the next two, replaced by ISiteLogUploadFastService.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         public void ProcessDailyGuardLogsNew();
         public void ProcessDailyGuardLogsSecondRunNew();
 
@@ -181,6 +183,8 @@ namespace CityWatch.Web.Services
         }
 
 
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by SiteLogUploadFastService.ProcessDailyGuardLogs.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         public void ProcessDailyGuardLogsNew()
         {
 
@@ -485,6 +489,8 @@ namespace CityWatch.Web.Services
             _clientDataProvider.SaveSiteLogUploadHistory(new SiteLogUploadHistory { LogDeatils = "---Scheduler end---" });
         }
 
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by SiteLogUploadFastService.ProcessDailyGuardLogsSecondRun.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         public void ProcessDailyGuardLogsSecondRunNew()
         {
 
@@ -1049,6 +1055,8 @@ namespace CityWatch.Web.Services
            day, marked uploaded once sent, and looked up first so a re-run does not send it again.
            --------------------------------------------------------------------------------------- */
 
+        // TO BE DELETED (SCHEDULER-FAST-API): this and ProcessDailyPcarLogs, copied to SiteLogUploadFastService.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         private static readonly (LogBookType ReportType, Func<ClientSite, bool> IsEnabled)[] DailyPcarSelections =
         {
             (LogBookType.PcarGuardLog, site => site.UploadPcarGuardLog),

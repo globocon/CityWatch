@@ -20,6 +20,8 @@ namespace CityWatch.Web.API
             _siteLogUploadService = siteLogUploadService;
         }
 
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by api/SiteLogFast/Upload.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         [Route("[action]", Name = "UploadLogsNew")]
         public JsonResult Upload()
         {
@@ -30,6 +32,8 @@ namespace CityWatch.Web.API
 
             return new JsonResult(true);
         }
+        // TO BE DELETED (SCHEDULER-FAST-API): replaced by api/SiteLogFast/UploadSecondRun.
+        // Kept as the fall-back until that has proven itself. Deletion prompt: docs/SCHEDULER-FAST-API.md
         [Route("[action]", Name = "UploadLogsSecondRunNew")]
         public JsonResult UploadSecondRun()
         {

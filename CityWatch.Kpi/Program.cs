@@ -65,6 +65,11 @@ builder.Services.AddSingleton<IFastReportJobStore, FastReportJobStore>();
 builder.Services.AddSingleton<IFastReportScopeFactory, FastReportScopeFactory>();
 builder.Services.AddSingleton<IFastReportService, FastReportService>();
 
+// api/KpiReportFast - performance copy of the nightly KPI report upload. See docs/SCHEDULER-FAST-API.md
+builder.Services.AddSingleton<IDropboxImageCountFastService, DropboxImageCountFastService>(); // keeps the Dropbox sign-in
+builder.Services.AddScoped<IImportDataFastService, ImportDataFastService>();
+builder.Services.AddScoped<IReportUploadFastService, ReportUploadFastService>();
+
 builder.Services.AddSession();
 builder.Services.AddRazorPages(options =>
 {

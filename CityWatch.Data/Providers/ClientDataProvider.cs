@@ -81,6 +81,7 @@ namespace CityWatch.Data.Providers
         int SaveClientSiteKpiNote(ClientSiteKpiNote note);
         int SaveRCList(RCActionList RC);
         List<ClientSiteLogBook> GetClientSiteLogBooks();
+        ClientSiteLogBook GetActiveClientSiteLogBookById(int logBookId);
         List<ClientSiteLogBook> GetClientSiteLogBooksForDailyLogBookGeneration(DateTime LogDate);
         List<ClientSiteLogBook> GetClientSiteLogBooksForPeriodicLogBookGeneration(LogDumpPeriodType periodType, DateTime fromDate, DateTime toDate);
 
@@ -935,6 +936,17 @@ namespace CityWatch.Data.Providers
 
 
 
+        }
+
+        // The same row GetClientSiteLogBooks() below would give for this id - active sites only, site and
+        // client type loaded - without reading every other log book. Used by the SiteLogFast scheduler API.
+        public ClientSiteLogBook GetActiveClientSiteLogBookById(int logBookId)
+        {
+            return _context.ClientSiteLogBooks
+                .Where(x => x.Id == logBookId && x.ClientSite.IsActive == true)
+                .Include(x => x.ClientSite)
+                .Include(x => x.ClientSite.ClientType)
+                .SingleOrDefault();
         }
 
         public List<ClientSiteLogBook> GetClientSiteLogBooks()
