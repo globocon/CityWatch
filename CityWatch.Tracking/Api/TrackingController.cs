@@ -699,6 +699,7 @@ namespace CityWatch.Tracking.Api
                     guardMobile = u.GuardMobile,
                     guardEmail = u.GuardEmail,
                     guardAppVersion = u.GuardAppVersion,
+                    guardAppPlatform = u.GuardAppPlatform,
                     patrolCar = u.PatrolCar,
                     travelState = u.TravelState,
                     currentSite = u.CurrentSiteName,
