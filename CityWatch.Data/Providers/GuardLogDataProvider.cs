@@ -2450,6 +2450,29 @@ WHERE f.ClientSiteId = @clientSiteId
         {
             return _context.ClientSiteRadioChecksActivityStatus.ToList();
         }
+        private Dictionary<int, string> GetGuardMobiles(IEnumerable<int> guardIds)
+        {
+            var ids = guardIds.Distinct().ToList();
+            return _context.Guards
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new { x.Id, x.Mobile })
+                .ToDictionary(x => x.Id, x => x.Mobile);
+        }
+
+        // Numbers are typed in different formats (+61 (0) 4.., +61 4.., 04..), so only the last 9 digits are compared.
+        private static string FindGuardPhoneInSiteName(string siteName, string guardMobile)
+        {
+            const int comparedDigits = 9;
+            var guardDigits = new string((guardMobile ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (guardDigits.Length < comparedDigits)
+                return null;
+
+            var guardNumber = guardDigits[^comparedDigits..];
+            var isInSiteName = System.Text.RegularExpressions.Regex.Matches(siteName ?? string.Empty, @"\+?\(?[0-9][0-9\s()\-]*[0-9]")
+                .Any(x => new string(x.Value.Where(char.IsDigit).ToArray()).EndsWith(guardNumber));
+            return isInSiteName ? guardMobile : null;
+        }
+
         public List<RadioCheckListGuardData> GetActiveGuardDetails()
         {
             //Old Code repplaced due to performance issue
@@ -2518,6 +2541,7 @@ WHERE f.ClientSiteId = @clientSiteId
 
                 // Fetch ClientSiteSmartWands for processing
                 var smartWandLookup = _context.ClientSiteSmartWands.Where(wand => !wand.IsDeleted).ToLookup(wand => wand.ClientSiteId);
+                var guardMobiles = GetGuardMobiles(allValues.Select(x => x.GuardId));
 
                 var wandTages = _context.ClientSiteSmartWandTags.Where(wand => !wand.IsDeleted).ToLookup(wand => wand.ClientSiteId);
 
@@ -2567,6 +2591,7 @@ WHERE f.ClientSiteId = @clientSiteId
                             $"<span class=\"ml-2 align-middle text-nowrap text-truncate d-inline-block small\" style=\"max-width:900px;\">" +
                             $"<i class=\"fa fa-mobile align-middle\"></i> {phoneNumbersString}</span>" +
                             $"<span class=\"ml-2 align-middle icon-satellite-3 satellite-3-fontsize\" id=\"btnUpArrow\"></span>";
+                        item.GuardPhoneInSiteName = FindGuardPhoneInSiteName(item.SiteName, guardMobiles.GetValueOrDefault(item.GuardId));
 
                         item.Address = $"<a id=\"btnActiveGuardsMap\" href=\"https://www.google.com/maps?q={item.GPS}\" target=\"_blank\">" +
                                        $"<i class=\"fa fa-map-marker\" aria-hidden=\"true\"></i></a> {item.Address}" +
@@ -2660,6 +2685,7 @@ WHERE f.ClientSiteId = @clientSiteId
                 var smartWandLookup = _context.ClientSiteSmartWands
                 .Where(wand => !wand.IsDeleted)
                 .ToLookup(wand => wand.ClientSiteId);
+                var guardMobiles = GetGuardMobiles(allValues.Select(x => x.GuardId));
 
                 foreach (var item in allValues)
                 {
@@ -2681,6 +2707,7 @@ WHERE f.ClientSiteId = @clientSiteId
                            $"<span class=\"ml-2 align-middle text-nowrap text-truncate d-inline-block small\" style=\"max-width:900px;\">" +
                            $"<i class=\"fa fa-mobile align-middle\"></i> {phoneNumbersString}</span>" +
                            $"<span class=\"ml-2 align-middle icon-satellite-3 satellite-3-fontsize\" id=\"btnUpArrow\"></span>";
+                        item.GuardPhoneInSiteName = FindGuardPhoneInSiteName(item.SiteName, guardMobiles.GetValueOrDefault(item.GuardId));
 
                         //item.SiteName = $"{item.SiteName}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" +
                         //                $"<i class=\"fa fa-mobile\" aria-hidden=\"true\"></i> {phoneNumbersString}" +

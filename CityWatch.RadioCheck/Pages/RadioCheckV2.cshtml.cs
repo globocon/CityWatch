@@ -427,7 +427,8 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 CompletedRounds = detail.CompletedRounds,
                 haswandtags = detail.haswandtags,
                 TourMode = detail.TourMode,
-                PatrolFqForDayOrHour = detail.PatrolFqForDayOrHour
+                PatrolFqForDayOrHour = detail.PatrolFqForDayOrHour,
+                GuardPhoneInSiteName = detail.GuardPhoneInSiteName
             }).ToList();
 
             //// 5. Clean SiteName
@@ -471,7 +472,8 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 State = detail.State,
                 CompletedRounds = detail.CompletedRounds,
                 haswandtags = detail.haswandtags,
-                TourMode = detail.TourMode
+                TourMode = detail.TourMode,
+                GuardPhoneInSiteName = detail.GuardPhoneInSiteName
                 // Map other properties as needed
             }).ToList().Where(x => x.State == State);
             return new JsonResult(activeGuardDetailModels);
@@ -506,7 +508,8 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 State = detail.State,
                 CompletedRounds = detail.CompletedRounds,
                 haswandtags = detail.haswandtags,
-                TourMode = detail.TourMode
+                TourMode = detail.TourMode,
+                GuardPhoneInSiteName = detail.GuardPhoneInSiteName
                 // Map other properties as needed
             }).ToList().Where(x => siteIds.Contains(x.ClientSiteId));
             //.Where(x => x.ClientSiteId == ClientSiteId);

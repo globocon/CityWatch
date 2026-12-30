@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -33,5 +34,9 @@ namespace CityWatch.Data.Models
         public string LoginTimeZone { get; set; }
         public string State { get; set; }
         public string TourMode { get; set; }
+
+        /// <summary>The guard's own mobile, only when it is one of the phone numbers shown in SiteName.</summary>
+        [NotMapped]
+        public string GuardPhoneInSiteName { get; set; }
     }
 }
