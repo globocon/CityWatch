@@ -145,6 +145,14 @@ body.trk-dark .trk-card .trk-row-approx { color: #fbbf24; }
     display: flex; gap: 8px; flex-wrap: wrap;
     padding: 10px 14px 14px;
 }
+/* Copy guard details: icon only, at the right end of the actions. */
+.trk-copy {
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-left: auto; width: 36px; min-height: 36px; padding: 0;
+    border: 0; border-radius: 10px; background: transparent; color: #2563eb; cursor: pointer;
+}
+.trk-copy:hover { background: rgba(37,99,235,.12); }
+.trk-copy.copied { color: #16a34a; }
 
 /* Guard ID badge (#153 Part 2): the guard's licence, worn on the card the way the
    physical one is worn on a lanyard — name + number always in view, contact folded. */

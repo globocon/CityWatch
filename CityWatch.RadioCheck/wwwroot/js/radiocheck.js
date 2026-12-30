@@ -1703,6 +1703,115 @@ $('#clientSiteInActiveGuards tbody').on('click', '#btnUpArrow', function () {
     //}
 });
 
+/* Phone numbers: click to copy, and selectable for copying by hand.
+   The guard's own number is highlighted; other numbers in the teal rows keep their normal look.
+   The highlight adds no width, as long site rows are cut off at a fixed width.
+   Used in the guard details popup and in the teal site rows of the tables. */
+$('<style id="rc-phone-styles">').text(
+    '.rc-phone{cursor:pointer;}' +
+    '.rc-phone:hover .rc-phone-number{text-decoration:underline;}' +
+    '.rc-phone-number{-webkit-user-select:text;user-select:text;}' +
+    '.rc-phone.guard-own .rc-phone-number{background-color:#fff3b0;color:#0b6272;text-decoration:underline;text-underline-offset:2px;' +
+    'box-shadow:0 0 0 2px #fff3b0;border-radius:1px;}' +
+    '.rc-phone.guard-own:hover .rc-phone-number{background-color:#ffe066;box-shadow:0 0 0 2px #ffe066;}' +
+    '.rc-phone-copied{position:fixed;z-index:10000;transform:translate(-50%,-100%);padding:2px 8px;border-radius:4px;' +
+    'background-color:#28a745;color:#fff;font-size:12px;pointer-events:none;}' +
+    '.rc-phone-copied.failed{background-color:#dc3545;}'
+).appendTo('head');
+
+// Finds the phone number in a text. Null when there is none, or only a prefix such as "+61 (3)".
+function findPhoneNumber(text) {
+    const match = /\+?\(?\d[\d\s()\-]*\d/.exec(text || '');
+    return match && match[0].replace(/\D/g, '').length >= 8 ? match : null;
+}
+
+// Numbers are typed in different formats (+61 (0) 4.., +61 4.., 04..), so only the last 9 digits are compared.
+function phoneKey(number) {
+    return String(number || '').replace(/\D/g, '').slice(-9);
+}
+
+function createPhoneElement(number, isGuardOwn, withIcon) {
+    const $phone = $('<span class="rc-phone" title="Click to copy"></span>').attr('data-phone', number).toggleClass('guard-own', isGuardOwn);
+    if (withIcon) $phone.append('<span aria-hidden="true">📞</span> ');
+    return $phone.append($('<span class="rc-phone-number"></span>').text(number));
+}
+
+// In the teal site rows, only text after a phone or mobile icon is a number (a site name can contain digits too).
+function addSiteRowPhones(cell, guardNumbers) {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let afterPhoneIcon = false;
+    while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (afterPhoneIcon) textNodes.push(node);
+        }
+        else if (node.matches('.fa-phone, .fa-mobile')) {
+            afterPhoneIcon = true;
+        }
+    }
+    textNodes.forEach(function (node) {
+        const parts = document.createDocumentFragment();
+        node.nodeValue.split(/(,)/).forEach(function (part) {
+            const match = findPhoneNumber(part);
+            if (!match) {
+                parts.append(part);
+                return;
+            }
+            parts.append(part.slice(0, match.index), createPhoneElement(match[0], guardNumbers.has(phoneKey(match[0])))[0], part.slice(match.index + match[0].length));
+        });
+        node.replaceWith(parts);
+    });
+}
+
+$(document).on('draw.dt', function (e) {
+    const $siteCells = $(e.target).find('tr.group.bg-info > td');
+    if ($siteCells.length === 0) return;
+
+    // The guards' own numbers, per site
+    const table = $(e.target).DataTable();
+    const guardNumbers = {};
+    table.rows().data().toArray().forEach(function (row) {
+        if (!row.guardPhoneInSiteName) return;
+        (guardNumbers[row.clientSiteId] = guardNumbers[row.clientSiteId] || new Set()).add(phoneKey(row.guardPhoneInSiteName));
+    });
+
+    $siteCells.each(function () {
+        if (this.querySelector('.rc-phone')) return;
+        const guardRow = table.row($(this).parent().nextAll('tr:not(.group)').first()).data();
+        addSiteRowPhones(this, (guardRow && guardNumbers[guardRow.clientSiteId]) || new Set());
+    });
+});
+
+async function copyPhoneNumber(number, element) {
+    try {
+        await navigator.clipboard.writeText(number);
+        return true;
+    } catch (error) {
+        // No clipboard API (plain http) or it was refused: use the older way.
+        // Inside a popup the text box must be in that popup, or the popup takes the focus back.
+        const box = $('<textarea style="position:fixed;top:0;left:0;opacity:0;"></textarea>').val(number)
+            .appendTo($(element).closest('.modal').length ? $(element).closest('.modal') : document.body);
+        box[0].select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch (err) { /* reported by the caller */ }
+        box.remove();
+        return copied;
+    }
+}
+
+$(document).on('click', '.rc-phone', async function () {
+    // The user is selecting the text by hand: leave the selection alone.
+    if (window.getSelection().toString().trim() !== '') return;
+
+    const position = this.getBoundingClientRect();
+    const copied = await copyPhoneNumber($(this).attr('data-phone'), this);
+    $('.rc-phone-copied').remove();
+    const $message = $('<div class="rc-phone-copied" role="status"></div>').text(copied ? 'Copied' : 'Copy failed').toggleClass('failed', !copied)
+        .css({ left: position.left + position.width / 2, top: position.top - 4 }).appendTo('body');
+    setTimeout(function () { $message.remove(); }, 1500);
+});
+
 $('#guardInfoModal').on('shown.bs.modal', function (event) {
     isPaused = true;
     $('#lbl_guard_name').html('');
@@ -1729,6 +1838,9 @@ $('#guardInfoModal').on('shown.bs.modal', function (event) {
         $('#lbl_guard_gender').html('&nbsp;&nbsp;&nbsp;' + result.gender);
         $('#lbl_guard_email').html('&nbsp;&nbsp;&nbsp;' + result.email);
         $('#lbl_guard_mobile').html('&nbsp;&nbsp;&nbsp;' + result.mobile);
+        if (findPhoneNumber(result.mobile)) {
+            $('#lbl_guard_mobile').html('&nbsp;&nbsp;&nbsp;').append(createPhoneElement(result.mobile.trim(), true, true));
+        }
         var provider = result.provider ? result.provider : '';
 
         $('#lbl_guard_provider').html('&nbsp;&nbsp;&nbsp;' + provider);

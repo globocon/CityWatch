@@ -742,6 +742,66 @@
               <div class="trk-row trk-id-row">✉ ${u.guardEmail ? `<a class="trk-idlink" href="mailto:${esc(u.guardEmail)}">${esc(u.guardEmail)}</a>` : missing('email')}</div>` : ''}`;
     }
 
+    /* Copy button on the guard card: the guard's details as plain text, one per line, so
+       nobody has to select them by hand. The contact details are copied even while they
+       are folded away on the card; a detail that is not on file is left out. */
+    const COPY_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
+    const COPIED_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
+    let copiedUnitId = null;   // shows the tick for a moment; kept here so it survives card re-renders
+
+    function guardCopyText(u) {
+        const addr = addressFor(u);
+        const location = addr || u.currentSite
+            || (addr === null ? `${Number(u.lat).toFixed(5)}, ${Number(u.lon).toFixed(5)}` : '');
+        return [
+            u.guardName ? initialsOf(u.guardName) : '',
+            u.guardName || `Guard ${u.guardId || u.unitId}`,
+            u.guardLicense,
+            u.guardAppVersion ? `v${u.guardAppVersion}` : '',
+            u.guardMobile,
+            u.guardEmail ? `✉\n${u.guardEmail}` : '',
+            location
+        ].map(v => String(v || '').trim()).filter(Boolean).join('\n');
+    }
+
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            /* No clipboard API (plain http) or it was refused: use the older way. */
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch { /* reported by the caller */ }
+            ta.remove();
+            return ok;
+        }
+    }
+
+    async function copyGuardDetails(unitId) {
+        const entry = units[unitId];
+        if (!entry) return;
+        if (!await copyText(guardCopyText(entry.data))) {
+            notice('Copy failed — the browser blocked access to the clipboard.', 'alarm');
+            return;
+        }
+        copiedUnitId = unitId;
+        renderCard();
+        setTimeout(() => {
+            if (copiedUnitId === unitId) { copiedUnitId = null; renderCard(); }
+        }, 2000);
+    }
+
+    function copyButtonHtml(u) {
+        const copied = copiedUnitId === u.unitId;
+        const label = copied ? 'Copied' : 'Copy guard details';
+        return `<button class="trk-copy${copied ? ' copied' : ''}" data-trk-copy="${u.unitId}" title="${label}" aria-label="${label}">${copied ? COPIED_ICON : COPY_ICON}</button>`;
+    }
+
     function renderCard() {
         if (selectedSite) { renderSiteCard(); return; }
         const el = cardEl();
@@ -801,6 +861,7 @@
               ${liveButtonHtml(u)}
               <button class="trk-btn" data-trk-ping="${u.unitId}" title="Ask the phone for a fresh position right now">📳 Ping</button>
               <button class="trk-btn" data-trk-msg="${u.unitId}" title="Send a text message to this unit's phone">✉ Message</button>
+              ${isCar ? '' : copyButtonHtml(u)}
             </div>`;
     }
 
@@ -1775,6 +1836,8 @@
             return;
         }
         if (attr('data-trk-guardid')) { guardIdOpen = !guardIdOpen; renderCard(); return; }
+        const cid = attr('data-trk-copy');
+        if (cid) { copyGuardDetails(Number(cid)); return; }
         if (attr('data-trk-card-close')) { closeCard(); return; }
         if (attr('data-trk-search-close')) { toggleSearch(false); return; }
         if (attr('data-trk-alerts-close')) { toggleAlerts(false); return; }
