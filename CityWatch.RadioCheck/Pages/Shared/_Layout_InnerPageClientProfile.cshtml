@@ -30,7 +30,7 @@
     var alldocWithModeleName = new List<StaffDocument>();
     alldocWithModeleName = dataProvider.GetStaffDocumentModuleDetails();
     alldocWithModeleName = alldocWithModeleName.Where(x => x.DocumentModuleName == "RC").ToList();
-    var guard = guarddataProvider.GetGuards().SingleOrDefault(z => z.Id == Model.GuardId);
+    var guard = guarddataProvider.GetGuardDetailsUsingId((int)Model.GuardId).SingleOrDefault();
 }
 
 <!DOCTYPE html>

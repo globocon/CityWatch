@@ -67,7 +67,7 @@ namespace CityWatch.Web.Pages.Radio
             GuardId = HttpContext.Session.GetInt32("GuardId") ?? 0;
             if (GuardId != 0)
             {
-                Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                Guard = _viewDataService.GetGuard(GuardId);
 
             }
             SelectedGuardId = Request.Query["gId"];

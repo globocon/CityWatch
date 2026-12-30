@@ -17,6 +17,7 @@ namespace CityWatch.RadioCheck.Services
     public interface IViewDataService
     {
         List<GuardViewModel> GetGuards();
+        GuardViewModel GetGuard(int guardId);
         
         public int GetClientTypeCount(int? typeId);
         public List<SelectListItem> ClientTypesUsingLoginUserId(int guardId);
@@ -62,10 +63,19 @@ namespace CityWatch.RadioCheck.Services
 
             return guards.Select(z => new GuardViewModel(z, guardLogins.Where(y => y.GuardId == z.Id), guardLanuages.Where(y => y.GuardId == z.Id).ToList())).ToList();
         }
+        // One guard only. GetGuards() runs two queries for every guard in the system, so do not use it to look up a single guard.
+        public GuardViewModel GetGuard(int guardId)
+        {
+            var guard = _guardDataProvider.GetGuardDetailsUsingId(guardId).SingleOrDefault();
+            if (guard == null)
+                return null;
+
+            var guardIds = new[] { guardId };
+            return new GuardViewModel(guard, _guardDataProvider.GetGuardLogins(guardIds), _guardDataProvider.GetGuardLanguages(guardIds));
+        }
         public Guard GetGuardsDetails(int GuardID)
         {
-            var guards = _guardDataProvider.GetGuards();
-            return guards.Where(x=>x.Id==GuardID).FirstOrDefault();
+            return _guardDataProvider.GetGuardDetailsUsingId(GuardID).FirstOrDefault();
         }
         public List<SelectListItem> ClientTypes
         {
