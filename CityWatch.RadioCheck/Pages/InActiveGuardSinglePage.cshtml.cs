@@ -151,7 +151,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
                
                 if (GuardId != 0)
                 {
-                    Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                    Guard = _viewDataService.GetGuard(GuardId);
 
 
                 }
@@ -214,7 +214,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
             {
 
                 HttpContext.Session.SetInt32("GuardId", GuardId);
-                Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                Guard = _viewDataService.GetGuard(GuardId);
                 return Page();
             }
             else

@@ -191,7 +191,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 GuardId = int.Parse(LoginGuardId);
                 if (GuardId != 0)
                 {
-                    Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                    Guard = _viewDataService.GetGuard(GuardId);
 
 
                 }
@@ -200,7 +200,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 ViewData["GuardId"] = GuardId;
 
 
-                var guard = _guardDataProvider.GetGuards().SingleOrDefault(z => z.Id == GuardId);
+                var guard = _guardDataProvider.GetGuardDetailsUsingId(GuardId).SingleOrDefault();
 
                 if (guard != null)
                 {
@@ -794,7 +794,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
             //return new JsonResult(_guardLogDataProvider.GetGuards(id));
             //return new JsonResult(_guardLogDataProvider.GetGuardsWtihProviderNumber(id));
 
-            return new JsonResult(ViewDataService.GetGuards().Where(x => x.Id == id).FirstOrDefault());
+            return new JsonResult(ViewDataService.GetGuard(id));
 
 
         }

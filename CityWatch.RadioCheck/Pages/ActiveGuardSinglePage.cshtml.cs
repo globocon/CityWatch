@@ -153,7 +153,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 HttpContext.Session.SetInt32("GuardId", GuardId);
                 if (GuardId != 0)
                 {
-                    Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                    Guard = _viewDataService.GetGuard(GuardId);
 
 
                 }
@@ -253,7 +253,7 @@ namespace CityWatch.RadioCheck.Pages.Radio
                 // Convert boolean to string value
                 UserRole = (guardDetails.IsRCFusionAccess || guardDetails.IsRCHRAccess) ? "1" : "0";
                 HttpContext.Session.SetInt32("GuardId", GuardId);
-                Guard = _viewDataService.GetGuards().SingleOrDefault(x => x.Id == GuardId);
+                Guard = _viewDataService.GetGuard(GuardId);
                 return Page();
             }
             else
