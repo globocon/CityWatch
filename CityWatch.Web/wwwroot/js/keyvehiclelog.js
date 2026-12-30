@@ -839,7 +839,11 @@ $(function () {
         }
         GetPersonImage();
         //p7-137--pax-start
-        if (params[0].isPax == true) {
+        // Set on every open: the popup is shared, so Add Pax must not leave its Save buttons showing
+        const isPax = params[0].isPax == true;
+        $('.save_new_vehicle_and_key_log').attr('hidden', isPax);
+        $('.save_new_vehicle_and_key_log_pax').attr('hidden', !isPax);
+        if (isPax) {
             $('#form_new_vehicle_and_key_log')
                 .find('input, select, textarea, button')
                 .prop('disabled', true);
@@ -852,8 +856,6 @@ $(function () {
                 .val('+61(0)');
 
             $('#PersonType').val(219);
-            $('.save_new_vehicle_and_key_log').attr('hidden', true);
-            $('.save_new_vehicle_and_key_log_pax').attr('hidden', false);
         }
         //p7-137--pax-end
     });

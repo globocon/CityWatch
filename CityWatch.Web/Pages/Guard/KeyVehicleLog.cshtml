@@ -352,7 +352,7 @@ else
         </table>
     </div>
 </div>
-<div class="modal" tabindex="-1" role="dialog" id="vkl-modal" style="margin-bottom:0;">
+<div class="modal" tabindex="-1" role="dialog" id="vkl-modal" data-backdrop="static" data-keyboard="false" style="margin-bottom:0;">
     <div class="modal-dialog modal-xl modal-dialog-centered" role="document" style="max-height: 95%;">
         <div class="modal-content" style="margin-bottom:0;">
             <div class="modal-header col-md-12 p-2">         
@@ -371,9 +371,12 @@ else
             </div>
             <div class="modal-footer justify-content-between p-1">
                 <button class="btn btn-success save_new_vehicle_and_key_log">Save Entry</button>
-                <button class="btn btn-success save_new_vehicle_and_key_log">Save Entry</button>
                 <button class="btn btn-success save_new_vehicle_and_key_log_pax" hidden>Save Entry</button>
-                <button class="btn btn-success save_new_vehicle_and_key_log_pax" hidden>Save Entry</button>
+                <div>
+                    <button class="btn btn-success save_new_vehicle_and_key_log">Save Entry</button>
+                    <button class="btn btn-success save_new_vehicle_and_key_log_pax" hidden>Save Entry</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                </div>
             </div>
         </div>
     </div>
