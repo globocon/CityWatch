@@ -89,24 +89,100 @@ function playNotificationSound() {
 }
 
 //Visual Slider
-function showNotificationSlider(message, isFromGuard, id) {
-    var container = $('#notification-slider-container');
-    if (container.length === 0) {
-        $('body').append('<div id="notification-slider-container" style="position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 10px;"></div>');
-        container = $('#notification-slider-container');
+// Longest message text shown in the small popup. Longer ones end with "more..." and open in full when clicked.
+const NOTIFICATION_PREVIEW_LENGTH = 120;
+
+function addNotificationSliderStyles() {
+    if (document.getElementById('notification-slider-styles')) return;
+    $('<style id="notification-slider-styles">').text(
+        '#notification-slider-container{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:10px;' +
+        'width:280px;max-width:calc(100vw - 40px);max-height:calc(100vh - 40px);overflow-y:auto;}' +
+        '.notification-slider{flex:none;background-color:#f44336;color:#fff;padding:10px 12px;border-radius:5px;box-shadow:0 4px 8px rgba(0,0,0,.2);font-size:13px;}' +
+        '.notification-slider-head{display:flex;justify-content:space-between;align-items:flex-start;}' +
+        '.notification-slider .close{opacity:1;padding:0 0 0 10px;}' +
+        '.notification-slider-text{margin-top:6px;word-break:break-word;cursor:pointer;}' +
+        '.notification-slider-more{font-weight:bold;text-decoration:underline;white-space:nowrap;}' +
+        '#guardMessageModal .modal-header{background-color:#f44336;color:#fff;}' +
+        '#guardMessageModal .close{opacity:1;}' +
+        '#guardMessageModal .modal-body{word-break:break-word;}'
+    ).appendTo('head');
+}
+
+// Message as one line of plain text. DOMParser is used so nothing inside the message is loaded or run.
+function getNotificationPlainText(message) {
+    var html = String(message || '').replace(/<br\s*\/?>/gi, ' ');
+    return new DOMParser().parseFromString(html, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+}
+
+// Full message in a popup that stays within the screen: the header and Close button are fixed, the message scrolls.
+function showFullNotificationMessage(message) {
+    var modal = $('#guardMessageModal');
+    if (modal.length === 0) {
+        modal = $('<div class="modal fade" id="guardMessageModal" tabindex="-1" role="dialog" aria-labelledby="guardMessageModalTitle" aria-hidden="true">' +
+            '<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">' +
+            '<div class="modal-content">' +
+            '<div class="modal-header">' +
+            '<h5 class="modal-title" id="guardMessageModalTitle"><i class="fa fa-bell"></i> New Message from Guard</h5>' +
+            '<button type="button" class="close text-white" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>' +
+            '</div>' +
+            '<div class="modal-body"></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>' +
+            '</div></div></div>');
+        $('body').append(modal);
+        // The small popups sit above modals, so hide them while the full message is open.
+        // Pause the page auto refresh as well, so it does not close the message while it is being read.
+        modal.on('show.bs.modal', function () {
+            isPaused = true;
+            $('#notification-slider-container').hide();
+        });
+        modal.on('hidden.bs.modal', function () {
+            $('#notification-slider-container').show();
+            if ($('.modal:visible').length === 0) isPaused = false;
+        });
     }
 
-    var slider = $('<div class="notification-slider" style="background-color: #f44336; color: white; padding: 15px; border-radius: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); width: 300px; display: none;">' +
-        '<div style="display: flex; justify-content: space-between; align-items: start;">' +
+    // Keep the line breaks of messages typed as plain text
+    var hasHtmlBreaks = /<(br|p|div)\b/i.test(message);
+    modal.find('.modal-body').css('white-space', hasHtmlBreaks ? 'normal' : 'pre-line').html(message).scrollTop(0);
+    modal.modal('show');
+}
+
+function showNotificationSlider(message, isFromGuard, id) {
+    addNotificationSliderStyles();
+
+    var container = $('#notification-slider-container');
+    if (container.length === 0) {
+        container = $('<div id="notification-slider-container"></div>').appendTo('body');
+    }
+
+    var slider = $('<div class="notification-slider" style="display: none;">' +
+        '<div class="notification-slider-head">' +
         '<span><i class="fa fa-bell"></i> <strong>New Message from Guard</strong></span>' +
-        '<button type="button" class="close text-white" aria-label="Close" style="opacity: 1;">' +
+        '<button type="button" class="close text-white" aria-label="Close">' +
         '<span aria-hidden="true">&times;</span>' +
         '</button>' +
         '</div>' +
-        '<div style="margin-top: 10px; word-break: break-word;">' + message + '</div>' +
+        '<div class="notification-slider-text" role="button" tabindex="0" title="Click to view the full message"></div>' +
         '</div>');
 
-    container.append(slider);
+    var text = slider.find('.notification-slider-text');
+    var plainText = getNotificationPlainText(message);
+    if (plainText.length > NOTIFICATION_PREVIEW_LENGTH) {
+        text.text(plainText.substring(0, NOTIFICATION_PREVIEW_LENGTH).trim() + ' ')
+            .append('<span class="notification-slider-more">more...</span>');
+    }
+    else {
+        text.html(message);
+    }
+
+    text.on('click keydown', function (e) {
+        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+        if ($(e.target).closest('a').length) return; // a link in the message opens as usual
+        e.preventDefault();
+        showFullNotificationMessage(message);
+    });
+
+    container.prepend(slider);
     slider.slideDown();
 
     slider.find('.close').on('click', function () {
