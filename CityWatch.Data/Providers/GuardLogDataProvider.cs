@@ -3177,11 +3177,14 @@ WHERE f.ClientSiteId = @clientSiteId
                             var logBookId = GetClientSiteLogBookIdByLogBookMaxID(clientSiteRadioCheck.ClientSiteId, logbooktype, out logbookdate); // Get Last Logbookid and logbook Date by latest logbookid  of the client site
                             var logbook = _context.ClientSiteLogBooks.SingleOrDefault(z => z.Id == logBookId);
 
-                            var tznm = TimeZoneHelper.GetCurrentTimeZoneShortName();
-                            var tzshrtnm = TimeZoneHelper.GetCurrentTimeZoneShortName();
-                            var tzoffmin = TimeZoneHelper.GetCurrentTimeZoneOffsetMinute();
-                            var tztm = TimeZoneHelper.GetCurrentTimeZoneCurrentTime();
-                            var tztmwithoffset = TimeZoneHelper.GetCurrentTimeZoneCurrentTimeWithOffset();
+                            // Site's own time and GMT label, not the server's
+                            var siteTime = new GuardLog();
+                            SiteTimeZoneHelper.SetSiteLocalTime(siteTime, GetSiteTimezoneString(clientSiteRadioCheck.ClientSiteId), DateTime.UtcNow);
+                            var tznm = siteTime.EventDateTimeZone;
+                            var tzshrtnm = siteTime.EventDateTimeZoneShort;
+                            var tzoffmin = siteTime.EventDateTimeUtcOffsetMinute;
+                            var tztm = siteTime.EventDateTimeLocal;
+                            var tztmwithoffset = siteTime.EventDateTimeLocalWithOffset;
 
                             // Task p6#73_TimeZone_Midnight_Perth_CreateEntryAfterMidnight issue -- End -- added by Binoy - 02-02-2024
 
@@ -3474,13 +3477,12 @@ WHERE f.ClientSiteId = @clientSiteId
         }
 
         /// <summary>
-        /// Fetches all states that have a public holiday defined for today.
+        /// Fetches all states that have a public holiday defined for the given date.
         /// Added by Antigravity - 2026-05-06 - To fix state-specific PH demarcation.
         /// </summary>
-        private List<string> GetStatesWithPublicHolidayToday()
+        private List<string> GetStatesWithPublicHoliday(DateTime dateToCheck)
         {
-            var dateToCheck = DateTime.Today.Date;
-            // Fetch holidays that are active today (including recurring ones)
+            // Fetch holidays that are active on that date (including recurring ones)
             var holidaysToday = _context.BroadcastBannerCalendarEvents
                 .Where(x => x.IsPublicHoliday && (x.RepeatYearly || (x.ExpiryDate.Date >= dateToCheck && x.StartDate.Date <= dateToCheck)))
                 .ToList();
@@ -3513,6 +3515,47 @@ WHERE f.ClientSiteId = @clientSiteId
             return results.Distinct().ToList();
         }
 
+        /* The dates whose shifts can be running at a site right now: the server's date, plus the site's own
+           date when it differs. From 23:00 in QLD (21:00 in WA) during daylight saving the server is already
+           on the next day, so using only the server's date left the end of that day's shifts unchecked. */
+        private static List<DateTime> GetShiftDates(string timezoneString)
+        {
+            var siteToday = SiteTimeZoneHelper.UtcToSiteLocal(DateTime.UtcNow, SiteTimeZoneHelper.Resolve(timezoneString)).Date;
+            return new[] { DateTime.Today, siteToday }.Distinct().ToList();
+        }
+
+        /* Is there any logbook activity between two site-local times? For sites on the server's clock this is the
+           original comparison. For the others, EventDateTime is server time on most entries and site time on some,
+           so the stored moment with its offset is compared instead. */
+        private bool HasLogbookEntryInWindow(int clientSiteId, DateTime shiftDate, DateTime windowStart, DateTime windowEnd, TimeZoneInfo siteTimeZone)
+        {
+            var today = DateTime.Today;
+            var entries = _context.GuardLogs.Where(x => x.ClientSiteLogBook.ClientSiteId == clientSiteId
+                && (x.ClientSiteLogBook.Date == today || x.ClientSiteLogBook.Date == shiftDate)
+                && x.EventType != (int)GuardLogEventType.NoGuardLogin);
+
+            var utcNow = DateTime.UtcNow;
+            var serverAhead = TimeZoneInfo.Local.GetUtcOffset(utcNow) - siteTimeZone.GetUtcOffset(utcNow);
+            if (serverAhead == TimeSpan.Zero)
+                return entries.Any(x => x.EventDateTime >= windowStart && x.EventDateTime <= windowEnd);
+
+            var start = new DateTimeOffset(windowStart, siteTimeZone.GetUtcOffset(windowStart));
+            var end = new DateTimeOffset(windowEnd, siteTimeZone.GetUtcOffset(windowEnd));
+            var serverStart = windowStart + serverAhead;
+            var serverEnd = windowEnd + serverAhead;
+            return entries.Any(x => x.EventDateTimeLocalWithOffset != null
+                ? x.EventDateTimeLocalWithOffset >= start && x.EventDateTimeLocalWithOffset <= end
+                : x.EventDateTime >= serverStart && x.EventDateTime <= serverEnd);
+        }
+
+        /* A roster time ("H:mm") on the given shift date */
+        private static DateTime GetShiftTime(DateTime shiftDate, string time)
+        {
+            // Unspecified: it is site time, and DateTimeOffset rejects a "Local" (server) date with a site offset
+            return DateTime.SpecifyKind(shiftDate.Date, DateTimeKind.Unspecified)
+                .Add(DateTime.ParseExact(time, "H:mm", null, System.Globalization.DateTimeStyles.None).TimeOfDay);
+        }
+
         /* New Change by dileep for P4 task 17 Start */
         public void GetGuardManningDetails(DayOfWeek currentDay)
         {
@@ -3532,13 +3575,19 @@ WHERE f.ClientSiteId = @clientSiteId
                 /*ScheduleisActive activate for particular  Site*/
 
                 // Fetch PH states today to skip normal manning for those states - Added 2026-05-06 to ensure state-specific PH timing is used instead
-                var phStatesToday = GetStatesWithPublicHolidayToday();
+                var phStates = new Dictionary<DateTime, List<string>>();
 
+                // The day before/after are loaded too: a site in another timezone can still be on that day (see GetShiftDates)
+                var previousDay = (DayOfWeek)(((int)currentDay + 6) % 7);
+                var nextDay = (DayOfWeek)(((int)currentDay + 1) % 7);
                 var clientSiteManningKpiSettings = _context.ClientSiteManningKpiSettings.Include(x => x.ClientSiteKpiSetting).ThenInclude(x => x.ClientSite).
-                    Where(x => x.WeekDay == currentDay && x.Type == "2" && x.IsPHO != 1 && x.ClientSiteKpiSetting.ScheduleisActive == true).ToList();
-                foreach (var manning in clientSiteManningKpiSettings)
+                    Where(x => (x.WeekDay == currentDay || x.WeekDay == previousDay || x.WeekDay == nextDay) && x.Type == "2" && x.IsPHO != 1 && x.ClientSiteKpiSetting.ScheduleisActive == true).ToList();
+                foreach (var (manning, shiftDate) in clientSiteManningKpiSettings
+                    .SelectMany(m => GetShiftDates(m.ClientSiteKpiSetting?.TimezoneString).Where(d => d.DayOfWeek == m.WeekDay).Select(d => (m, d))))
                 {
                     // Skip normal manning if today is a public holiday for this site's state - Added 2026-05-06
+                    if (!phStates.TryGetValue(shiftDate, out var phStatesToday))
+                        phStates[shiftDate] = phStatesToday = GetStatesWithPublicHoliday(shiftDate);
                     var siteState = manning.ClientSiteKpiSetting?.ClientSite?.State?.Trim().ToUpper();
                     if (phStatesToday.Contains("ALL") || (!string.IsNullOrEmpty(siteState) && phStatesToday.Contains(siteState)))
                     {
@@ -3553,8 +3602,8 @@ WHERE f.ClientSiteId = @clientSiteId
                             if (numberOfLogin)
                             {    /* No login found */
                                 /* find the emp Hours  Start time -5 (ie show notification 5 min before the guard login in the site) */
-                                var dateTime = DateTime.ParseExact(manning.EmpHoursStart, "H:mm", null, System.Globalization.DateTimeStyles.None).AddMinutes(-5);
-                                var dateendTime = DateTime.ParseExact(manning.EmpHoursEnd, "H:mm", null, System.Globalization.DateTimeStyles.None).AddMinutes(1);
+                                var dateTime = GetShiftTime(shiftDate, manning.EmpHoursStart).AddMinutes(-5);
+                                var dateendTime = GetShiftTime(shiftDate, manning.EmpHoursEnd).AddMinutes(1);
 
                                 // Get the current server time (UTC)
                                 DateTime serverTimeUtc = DateTime.UtcNow;
@@ -3613,16 +3662,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                     /* 13-Aug-2026: window widened for guards who arrive early - see
                                        GetNoGuardEvidenceWindowStart for the reason and the safeguard. */
                                     var evidenceWindowStart = GetNoGuardEvidenceWindowStart(manning.SettingsId, manning.Id, manning.EmpHoursStart, dateTime);
-                                    var checkSiteLogBook = _context.ClientSiteLogBooks.Where(x => x.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && x.Date == DateTime.Now.Date).ToList();
-                                    bool iflogbookentryexist = false;
-                                    foreach (var log in checkSiteLogBook)
-                                    {
-                                        var checklogbookEntryInSpecificTiming = _context.GuardLogs.Where(x => x.ClientSiteLogBookId == log.Id && x.EventType != (int)GuardLogEventType.NoGuardLogin && (x.EventDateTime >= evidenceWindowStart && x.EventDateTime <= dateendTime)).ToList();
-                                        if (checklogbookEntryInSpecificTiming.Count != 0)
-                                        {
-                                            iflogbookentryexist = true;
-                                        }
-                                    }
+                                    bool iflogbookentryexist = HasLogbookEntryInWindow(manning.ClientSiteKpiSetting.ClientSiteId, shiftDate, evidenceWindowStart, dateendTime, siteTimeZone);
 
                                     if (!iflogbookentryexist)
                                     {
@@ -3631,7 +3671,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                         if (radioChecklist.Count == 0)
                                         {
                                             /* Check if any off duty status checked for this row */
-                                            var rcOffDutyStatus = _context.ClientSiteRadioChecks.Where(z => z.GuardId == 4 && z.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && z.CheckedAt.Date == DateTime.Today.Date && z.Status == "Off Duty")
+                                            var rcOffDutyStatus = _context.ClientSiteRadioChecks.Where(z => z.GuardId == 4 && z.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && (z.CheckedAt.Date == DateTime.Today.Date || z.CheckedAt.Date == shiftDate) && z.Status == "Off Duty")
                                           .ToList();
                                             if (rcOffDutyStatus.Count == 0)
                                             {
@@ -3644,7 +3684,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                                         {
                                                             ClientSiteId = manning.ClientSiteKpiSetting.ClientSiteId,
                                                             GuardId = 4,/* temp Guard(bruno) Id because forgin key  is set*/
-                                                            GuardLoginTime = DateTime.ParseExact(manning.EmpHoursStart, "H:mm", null, System.Globalization.DateTimeStyles.None),/* Expected Time for Login
+                                                            GuardLoginTime = GetShiftTime(shiftDate, manning.EmpHoursStart),/* Expected Time for Login
                                                 /* New Field Added for NotificationType only for manning notification*/
                                                             NotificationType = 1,
                                                             /* added for show the crm CrmSupplier deatils in the 'no guard on duty' */
@@ -3655,7 +3695,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                                         _context.ClientSiteRadioChecksActivityStatus.Add(clientsiteRadioCheck);
                                                         _context.SaveChanges();
 
-                                                        CreateLogBookStampForNoGuard(manning.ClientSiteKpiSetting.ClientSiteId, dateTime, dateendTime);
+                                                        CreateLogBookStampForNoGuard(manning.ClientSiteKpiSetting.ClientSiteId, dateTime, dateendTime, shiftDate);
 
                                                     }
 
@@ -3709,7 +3749,7 @@ WHERE f.ClientSiteId = @clientSiteId
             /*ScheduleisActive activate for particular  Site*/
 
             // Fetch PH states today to skip adhoc shifts for those states - Added 2026-05-06 to ensure state-specific PH timing is used instead
-            var phStatesToday = GetStatesWithPublicHolidayToday();
+            var phStatesToday = GetStatesWithPublicHoliday(DateTime.Today);
 
             var clientSiteManningKpiSettings = _context.ClientSiteManningKpiSettingsADHOC
             .Include(x => x.ClientSiteKpiSetting).ThenInclude(x => x.ClientSite)
@@ -3890,14 +3930,15 @@ WHERE f.ClientSiteId = @clientSiteId
         }
 
 
-        public void CreateLogBookStampForNoGuard(int ClientSiteID, DateTime dateTime, DateTime dateendTime)
+        public void CreateLogBookStampForNoGuard(int ClientSiteID, DateTime dateTime, DateTime dateendTime, DateTime? shiftDate = null)
         {
             /* Check if NoGuardLogin event type exists in the logbook for the date if not create entry */
             // Check if Logbook id exists for the date create new logbookid
             var logbookdate = DateTime.Today;
             var logbooktype = LogBookType.DailyGuardLog;
             //var logBookId = GetClientSiteLogBookIdByLogBookMaxID(ClientSiteID, logbooktype, out logbookdate);
-            var logBookId = _logbookDataService.GetNewOrExistingClientSiteLogBookId(ClientSiteID, logbooktype);
+            // The logbook of the day the shift belongs to
+            var logBookId = _logbookDataService.GetNewOrExistingClientSiteLogBookId(ClientSiteID, logbooktype, shiftDate ?? logbookdate);
             var ClientSiteName = GetClientSites(ClientSiteID).FirstOrDefault().Name;
             var checklogbookEntry = _context.GuardLogs.Where(x => x.ClientSiteLogBookId == logBookId && x.EventType == (int)GuardLogEventType.NoGuardLogin).ToList();
             var subject = "No Guard on Duty";
@@ -3910,17 +3951,30 @@ WHERE f.ClientSiteId = @clientSiteId
                     Notes = subject,
                     EventType = (int)GuardLogEventType.NoGuardLogin,
                     IsSystemEntry = true,
-                    EventDateTimeLocal = TimeZoneHelper.GetCurrentTimeZoneCurrentTime(),
-                    EventDateTimeLocalWithOffset = TimeZoneHelper.GetCurrentTimeZoneCurrentTimeWithOffset(),
-                    EventDateTimeZone = TimeZoneHelper.GetCurrentTimeZone(),
-                    EventDateTimeZoneShort = TimeZoneHelper.GetCurrentTimeZoneShortName(),
-                    EventDateTimeUtcOffsetMinute = TimeZoneHelper.GetCurrentTimeZoneOffsetMinute(),
                     PlayNotificationSound = false
                 };
+                // Site's own time and GMT label, not the server's
+                var utcNow = DateTime.UtcNow;
+                SiteTimeZoneHelper.SetSiteLocalTime(guardLog, GetSiteTimezoneString(ClientSiteID), utcNow);
+                // Server already on another day: keep the entry inside its own logbook's day, or the logbook won't list it
+                if (shiftDate.HasValue && shiftDate.Value.Date != logbookdate)
+                    guardLog.EventDateTime = guardLog.EventDateTimeLocal.Value;
                 SaveGuardLog(guardLog);
 
-                LogBookEntryFromRcControlRoomMessages(0, 0, subject, ClientSiteName, IrEntryType.Alarm, 1, 0, guardLog);
+                // The control room logbook copy shows the control room's own time
+                var controlRoomTime = new GuardLog();
+                var controlRoomSiteId = _context.RadioCheckLogbookSiteDetails.Select(x => x.ClientSiteId).FirstOrDefault();
+                SiteTimeZoneHelper.SetSiteLocalTime(controlRoomTime, GetSiteTimezoneString(controlRoomSiteId), utcNow);
+                LogBookEntryFromRcControlRoomMessages(0, 0, subject, ClientSiteName, IrEntryType.Alarm, 1, 0, controlRoomTime);
             }
+        }
+
+        private string GetSiteTimezoneString(int clientSiteId)
+        {
+            return _context.ClientSiteKpiSettings
+                .Where(x => x.ClientSiteId == clientSiteId)
+                .Select(x => x.TimezoneString)
+                .FirstOrDefault();
         }
 
 
@@ -4054,9 +4108,11 @@ WHERE f.ClientSiteId = @clientSiteId
             try
             {
                 //Check today is a public Holiday for each site specifically - Updated 2026-05-06 to fix state demarcation issues
-                var phStatesToday = GetStatesWithPublicHolidayToday();
+                var today = DateTime.Today;
+                var phStates = new[] { today.AddDays(-1), today, today.AddDays(1) }
+                    .ToDictionary(d => d, d => GetStatesWithPublicHoliday(d));
 
-                if (phStatesToday.Count != 0)
+                if (phStates.Values.Any(x => x.Count != 0))
                 {
                     /* get the manning details for public holdday*/
                     /* type 2 for avoid petrol car*/
@@ -4064,9 +4120,11 @@ WHERE f.ClientSiteId = @clientSiteId
                     /*ScheduleisActive activate for particular  Site*/
                     var clientSiteManningKpiSettings = _context.ClientSiteManningKpiSettings.Include(x => x.ClientSiteKpiSetting).ThenInclude(x => x.ClientSite).
                         Where(x => x.Type == "2" && x.IsPHO == 1 && x.EmpHoursStart != null && x.EmpHoursEnd != null && x.ClientSiteKpiSetting.ScheduleisActive == true).ToList();
-                    foreach (var manning in clientSiteManningKpiSettings)
+                    foreach (var (manning, shiftDate) in clientSiteManningKpiSettings
+                        .SelectMany(m => GetShiftDates(m.ClientSiteKpiSetting?.TimezoneString).Select(d => (m, d))))
                     {
                         // Only process if today is actually a public holiday for this site's state - Added 2026-05-06
+                        var phStatesToday = phStates.TryGetValue(shiftDate, out var states) ? states : new List<string>();
                         var siteState = manning.ClientSiteKpiSetting?.ClientSite?.State?.Trim().ToUpper();
                         if (!(phStatesToday.Contains("ALL") || (!string.IsNullOrEmpty(siteState) && phStatesToday.Contains(siteState))))
                         {
@@ -4080,13 +4138,13 @@ WHERE f.ClientSiteId = @clientSiteId
                             {
                                 /* No login found */
                                 /* find the emp Hours  Start time -5 (ie show notification 5 min before the guard login in the site) */
-                                var dateTime = DateTime.ParseExact(manning.EmpHoursStart, "H:mm", null, System.Globalization.DateTimeStyles.None).AddMinutes(-5);
-                                var dateendTime = DateTime.ParseExact(manning.EmpHoursEnd, "H:mm", null, System.Globalization.DateTimeStyles.None).AddMinutes(1);
+                                var dateTime = GetShiftTime(shiftDate, manning.EmpHoursStart).AddMinutes(-5);
+                                var dateendTime = GetShiftTime(shiftDate, manning.EmpHoursEnd).AddMinutes(1);
 
                                 // Get the current server time (UTC)
                                 DateTime serverTimeUtc = DateTime.UtcNow;
                                 // Find the site's time zone (for example, W. Australia Standard Time)
-                                TimeZoneInfo siteTimeZone = TimeZoneInfo.FindSystemTimeZoneById(manning.ClientSiteKpiSetting.TimezoneString);
+                                TimeZoneInfo siteTimeZone = SiteTimeZoneHelper.Resolve(manning.ClientSiteKpiSetting.TimezoneString);
 
 
                                 TimeSpan offset = siteTimeZone.GetUtcOffset(serverTimeUtc);
@@ -4111,16 +4169,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                     /* 13-Aug-2026: window widened for guards who arrive early - see
                                        GetNoGuardEvidenceWindowStart for the reason and the safeguard. */
                                     var evidenceWindowStart = GetNoGuardEvidenceWindowStart(manning.SettingsId, manning.Id, manning.EmpHoursStart, dateTime);
-                                    var checkSiteLogBook = _context.ClientSiteLogBooks.Where(x => x.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && x.Date == DateTime.Now.Date).ToList();
-                                    bool iflogbookentryexist = false;
-                                    foreach (var log in checkSiteLogBook)
-                                    {
-                                        var checklogbookEntryInSpecificTiming = _context.GuardLogs.Where(x => x.ClientSiteLogBookId == log.Id && x.EventType != (int)GuardLogEventType.NoGuardLogin && (x.EventDateTime >= evidenceWindowStart && x.EventDateTime <= dateendTime)).ToList();
-                                        if (checklogbookEntryInSpecificTiming.Count != 0)
-                                        {
-                                            iflogbookentryexist = true;
-                                        }
-                                    }
+                                    bool iflogbookentryexist = HasLogbookEntryInWindow(manning.ClientSiteKpiSetting.ClientSiteId, shiftDate, evidenceWindowStart, dateendTime, siteTimeZone);
 
                                     if (!iflogbookentryexist)
                                     {
@@ -4129,7 +4178,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                         if (radioChecklist.Count == 0)
                                         {
                                             /* Check if any off duty status checked for this row */
-                                            var rcOffDutyStatus = _context.ClientSiteRadioChecks.Where(z => z.GuardId == 4 && z.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && z.CheckedAt.Date == DateTime.Today.Date && z.Status == "Off Duty")
+                                            var rcOffDutyStatus = _context.ClientSiteRadioChecks.Where(z => z.GuardId == 4 && z.ClientSiteId == manning.ClientSiteKpiSetting.ClientSiteId && (z.CheckedAt.Date == DateTime.Today.Date || z.CheckedAt.Date == shiftDate) && z.Status == "Off Duty")
                                           .ToList();
                                             if (rcOffDutyStatus.Count == 0)
                                             {
@@ -4139,7 +4188,7 @@ WHERE f.ClientSiteId = @clientSiteId
                                                     {
                                                         ClientSiteId = manning.ClientSiteKpiSetting.ClientSiteId,
                                                         GuardId = 4,/* temp Guard(bruno) Id because forgin key  is set*/
-                                                        GuardLoginTime = DateTime.ParseExact(manning.EmpHoursStart, "H:mm", null, System.Globalization.DateTimeStyles.None),/* Expected Time for Login
+                                                        GuardLoginTime = GetShiftTime(shiftDate, manning.EmpHoursStart),/* Expected Time for Login
                                                 /* New Field Added for NotificationType only for manning notification*/
                                                         NotificationType = 1,
                                                         /* added for show the crm CrmSupplier deatils in the 'no guard on duty' - Fixed 2026-05-06 */

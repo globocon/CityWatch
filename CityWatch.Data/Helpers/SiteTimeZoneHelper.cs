@@ -1,4 +1,5 @@
 using System;
+using CityWatch.Data.Models;
 
 namespace CityWatch.Data.Helpers
 {
@@ -58,6 +59,26 @@ namespace CityWatch.Data.Helpers
         {
             var offset = zone.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
             return (offset < TimeSpan.Zero ? "-" : "+") + offset.Duration().ToString(@"hh\:mm");
+        }
+
+        /// <summary>
+        /// Fills a logbook entry's local time and GMT label with the site's own time. For entries the
+        /// server writes itself, where TimeZoneHelper would give the server's time instead (VISY-Wacol,
+        /// Dec 2026: an entry made at 22:25 in Brisbane showed as 23:25 GMT+10:00).
+        /// EventDateTime is not touched: it stays in server time.
+        /// </summary>
+        public static void SetSiteLocalTime(GuardLog guardLog, string timezoneString, DateTime utcNow)
+        {
+            var zone = Resolve(timezoneString);
+            var utc = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+            var offset = zone.GetUtcOffset(utc);
+            var label = "GMT" + FormatOffset(utc, zone);
+
+            guardLog.EventDateTimeLocal = UtcToSiteLocal(utc, zone);
+            guardLog.EventDateTimeLocalWithOffset = new DateTimeOffset(utc).ToOffset(offset);
+            guardLog.EventDateTimeZone = zone.StandardName + " " + label;
+            guardLog.EventDateTimeZoneShort = label;
+            guardLog.EventDateTimeUtcOffsetMinute = (int)offset.TotalMinutes;
         }
     }
 }

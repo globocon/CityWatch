@@ -162,7 +162,8 @@ namespace CityWatch.RadioCheck.Services
                     if (ClientSiteRadioChecksActivity.GuardLogoutTime != null)
                     {
                         /* If log off time exist remove if log off time >2  */
-                        var isActive = (siteLocalNow - ClientSiteRadioChecksActivity.GuardLogoutTime).Value.TotalHours < 2;
+                        /* GuardLogoutTime is saved in server time, so compare with server time (not site-local time) */
+                        var isActive = (DateTime.Now - ClientSiteRadioChecksActivity.GuardLogoutTime).Value.TotalHours < 2;
                         if (!isActive)
                         {
                             /* if buffer time is over remove login */
