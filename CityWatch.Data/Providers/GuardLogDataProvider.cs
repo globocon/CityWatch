@@ -3177,11 +3177,14 @@ WHERE f.ClientSiteId = @clientSiteId
                             var logBookId = GetClientSiteLogBookIdByLogBookMaxID(clientSiteRadioCheck.ClientSiteId, logbooktype, out logbookdate); // Get Last Logbookid and logbook Date by latest logbookid  of the client site
                             var logbook = _context.ClientSiteLogBooks.SingleOrDefault(z => z.Id == logBookId);
 
-                            var tznm = TimeZoneHelper.GetCurrentTimeZoneShortName();
-                            var tzshrtnm = TimeZoneHelper.GetCurrentTimeZoneShortName();
-                            var tzoffmin = TimeZoneHelper.GetCurrentTimeZoneOffsetMinute();
-                            var tztm = TimeZoneHelper.GetCurrentTimeZoneCurrentTime();
-                            var tztmwithoffset = TimeZoneHelper.GetCurrentTimeZoneCurrentTimeWithOffset();
+                            // Site's own time and GMT label, not the server's
+                            var siteTime = new GuardLog();
+                            SiteTimeZoneHelper.SetSiteLocalTime(siteTime, GetSiteTimezoneString(clientSiteRadioCheck.ClientSiteId), DateTime.UtcNow);
+                            var tznm = siteTime.EventDateTimeZone;
+                            var tzshrtnm = siteTime.EventDateTimeZoneShort;
+                            var tzoffmin = siteTime.EventDateTimeUtcOffsetMinute;
+                            var tztm = siteTime.EventDateTimeLocal;
+                            var tztmwithoffset = siteTime.EventDateTimeLocalWithOffset;
 
                             // Task p6#73_TimeZone_Midnight_Perth_CreateEntryAfterMidnight issue -- End -- added by Binoy - 02-02-2024
 
@@ -3910,17 +3913,27 @@ WHERE f.ClientSiteId = @clientSiteId
                     Notes = subject,
                     EventType = (int)GuardLogEventType.NoGuardLogin,
                     IsSystemEntry = true,
-                    EventDateTimeLocal = TimeZoneHelper.GetCurrentTimeZoneCurrentTime(),
-                    EventDateTimeLocalWithOffset = TimeZoneHelper.GetCurrentTimeZoneCurrentTimeWithOffset(),
-                    EventDateTimeZone = TimeZoneHelper.GetCurrentTimeZone(),
-                    EventDateTimeZoneShort = TimeZoneHelper.GetCurrentTimeZoneShortName(),
-                    EventDateTimeUtcOffsetMinute = TimeZoneHelper.GetCurrentTimeZoneOffsetMinute(),
                     PlayNotificationSound = false
                 };
+                // Site's own time and GMT label, not the server's
+                var utcNow = DateTime.UtcNow;
+                SiteTimeZoneHelper.SetSiteLocalTime(guardLog, GetSiteTimezoneString(ClientSiteID), utcNow);
                 SaveGuardLog(guardLog);
 
-                LogBookEntryFromRcControlRoomMessages(0, 0, subject, ClientSiteName, IrEntryType.Alarm, 1, 0, guardLog);
+                // The control room logbook copy shows the control room's own time
+                var controlRoomTime = new GuardLog();
+                var controlRoomSiteId = _context.RadioCheckLogbookSiteDetails.Select(x => x.ClientSiteId).FirstOrDefault();
+                SiteTimeZoneHelper.SetSiteLocalTime(controlRoomTime, GetSiteTimezoneString(controlRoomSiteId), utcNow);
+                LogBookEntryFromRcControlRoomMessages(0, 0, subject, ClientSiteName, IrEntryType.Alarm, 1, 0, controlRoomTime);
             }
+        }
+
+        private string GetSiteTimezoneString(int clientSiteId)
+        {
+            return _context.ClientSiteKpiSettings
+                .Where(x => x.ClientSiteId == clientSiteId)
+                .Select(x => x.TimezoneString)
+                .FirstOrDefault();
         }
 
 

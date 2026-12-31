@@ -2023,13 +2023,11 @@ namespace CityWatch.Web.API
                     GuardLoginId = guardLoginId,
                     EventDateTime = now,
                     Notes = "Guard Off Duty (Logbook Signout)",
-                    IsSystemEntry = true,
-                    EventDateTimeLocal = TimeZoneHelper.GetCurrentTimeZoneCurrentTime(),
-                    EventDateTimeLocalWithOffset = TimeZoneHelper.GetCurrentTimeZoneCurrentTimeWithOffset(),
-                    EventDateTimeZone = TimeZoneHelper.GetCurrentTimeZone(),
-                    EventDateTimeZoneShort = TimeZoneHelper.GetCurrentTimeZoneShortName(),
-                    EventDateTimeUtcOffsetMinute = TimeZoneHelper.GetCurrentTimeZoneOffsetMinute()
+                    IsSystemEntry = true
                 };
+                // Site's own time and GMT label, not the server's
+                var siteTimezone = _clientDataProvider.GetClientSiteKpiSetting(clientsiteId)?.TimezoneString;
+                SiteTimeZoneHelper.SetSiteLocalTime(signOffEntry, siteTimezone, DateTime.UtcNow);
 
                 _guardLogDataProvider.SaveGuardLog(signOffEntry);
                 _guardDataProvider.UpdateGuardOffDuty(guardLoginId, now);

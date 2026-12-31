@@ -1,4 +1,5 @@
 using CityWatch.Data.Helpers;
+using CityWatch.Data.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 
@@ -81,6 +82,33 @@ namespace CityWatch.Data.Tests.UnitTests.Services
             var utc = SiteTimeZoneHelper.SiteLocalToUtc(D("2026-10-04 02:30"), zone);
 
             Assert.AreEqual(D("2026-10-03 16:30"), utc);
+        }
+
+        [DataTestMethod]
+        // VISY-Wacol, 23 Dec 2026: "No Guard on Duty" made at 22:25 in Brisbane showed as 23:25 GMT+10:00
+        [DataRow("E. Australia Standard Time", "2026-12-23 12:25:03", "2026-12-23 22:25:03", "GMT+10:00", 600)]
+        [DataRow("AUS Eastern Standard Time", "2026-12-23 12:25:03", "2026-12-23 23:25:03", "GMT+11:00", 660)]
+        [DataRow("AUS Eastern Standard Time", "2026-07-01 12:25:03", "2026-07-01 22:25:03", "GMT+10:00", 600)]
+        [DataRow("W. Australia Standard Time", "2026-12-23 12:25:03", "2026-12-23 20:25:03", "GMT+08:00", 480)]
+        [DataRow("Cen. Australia Standard Time", "2026-12-23 12:25:03", "2026-12-23 22:55:03", "GMT+10:30", 630)]
+        // Past midnight in Melbourne: the site is still on the day before
+        [DataRow("E. Australia Standard Time", "2026-12-23 13:30:00", "2026-12-23 23:30:00", "GMT+10:00", 600)]
+        // No timezone set: Melbourne/Sydney
+        [DataRow(null, "2026-12-23 12:25:03", "2026-12-23 23:25:03", "GMT+11:00", 660)]
+        public void SetSiteLocalTime_UsesSiteTimeAndLabel(string timezone, string utc, string local, string label, int offsetMinutes)
+        {
+            var serverTime = D("2026-12-23 23:25:03");
+            var log = new GuardLog { EventDateTime = serverTime };
+
+            SiteTimeZoneHelper.SetSiteLocalTime(log, timezone, D(utc));
+
+            Assert.AreEqual(D(local), log.EventDateTimeLocal);
+            Assert.AreEqual(label, log.EventDateTimeZoneShort);
+            StringAssert.EndsWith(log.EventDateTimeZone, label);
+            Assert.AreEqual(offsetMinutes, log.EventDateTimeUtcOffsetMinute);
+            Assert.AreEqual(D(local), log.EventDateTimeLocalWithOffset.Value.DateTime);
+            Assert.AreEqual(D(utc), log.EventDateTimeLocalWithOffset.Value.UtcDateTime);
+            Assert.AreEqual(serverTime, log.EventDateTime, "server time must not change");
         }
     }
 }
